@@ -44,3 +44,39 @@ test('isGitIgnored tells an ignored map file from a tracked one', async () => {
   assert.equal(isGitIgnored(join(dir, 'local.md')), true);
   assert.equal(isGitIgnored(join(dir, 'tracked.md')), false);
 });
+
+test('apply skips a locked map reached through an installed worktree link', async () => {
+  const { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } = await import('node:fs');
+  const { execFileSync } = await import('node:child_process');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { installedMapOwner } = await import('./clear-pending-prs.mjs');
+  const root = mkdtempSync(join(tmpdir(), 'fm-ownership-'));
+  try {
+    const app = join(root, 'app'), checkout = join(root, 'linked'), bundle = join(root, 'bundle');
+    const skill = 'factory-features-app';
+    const skills = join(app, '.agents', 'skills');
+    const map = join(skills, skill, 'features');
+    mkdirSync(map, { recursive: true });
+    mkdirSync(join(app, '.agents', 'factory-metadata'));
+    mkdirSync(join(checkout, '.agents'), { recursive: true });
+    mkdirSync(join(bundle, skill, 'features'), { recursive: true });
+    symlinkSync(skills, join(checkout, '.agents', 'skills'), 'junction');
+    const owner = { source: 'source-repo', skillPath: `bundles/core/${skill}/SKILL.md` };
+    writeFileSync(join(app, '.agents', 'factory-metadata', 'skills-lock.json'), JSON.stringify({ skills: { [skill]: owner } }));
+    const pending = entry(`pending_pr: ${URL}\n`);
+    const file = join(map, 'a.md');
+    const sourceFile = join(bundle, skill, 'features', 'a.md');
+    writeFileSync(file, pending);
+    writeFileSync(sourceFile, pending);
+    assert.equal(installedMapOwner(sourceFile), null);
+
+    const script = fileURLToPath(new globalThis.URL('./clear-pending-prs.mjs', import.meta.url));
+    const out = execFileSync(process.execPath, [script, '--skills-dir', join(checkout, '.agents', 'skills'), '--apply'], {
+      encoding: 'utf8', env: { ...process.env, PATH: '' },
+    });
+    assert.match(out, /skipped installed map.*queue a fact for source-repo/);
+    assert.equal(readFileSync(file, 'utf8'), pending);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

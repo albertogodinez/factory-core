@@ -10,12 +10,12 @@
 // Without --apply it reports what it would do. Per entry:
 //   MERGED  -> remove the pending_pr line (with --apply)
 //   OPEN    -> keep
-//   An entry that git ignores (a local-only map) is edited in place: the line says so, so do not commit it.
+//   Installed bundle maps are skipped with the source route. Repo-owned ignored maps stay local.
 //   CLOSED  -> keep, and say so: the entry describes code that never landed; revert those parts by hand
 // Exit 0: done (also when nothing is pending). 2: usage, no project, or gh failed for a PR.
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { MAP_PREFIX, resolveContext } from './context.mjs';
@@ -42,6 +42,35 @@ export function entries(skills) {
     .map((name) => join(skills, name, 'features'))
     .filter((dir) => existsSync(dir))
     .flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith('.md') && f !== 'README.md').map((f) => join(dir, f)));
+}
+
+function lockFor(root) {
+  const read = (base) => join(base, '.agents/factory-metadata/skills-lock.json');
+  const local = read(root);
+  if (existsSync(local)) return local;
+  let common;
+  try {
+    common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+      cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch { return null; }
+  const shared = read(dirname(common));
+  return existsSync(shared) ? shared : null;
+}
+
+/** Identify a bundle install by its lock, including a linked worktree's resolved target. */
+export function installedMapOwner(file) {
+  for (const path of new Set([resolve(file), realpathSync(file)])) {
+    const skill = dirname(dirname(path));
+    const skills = dirname(skill);
+    const metadata = dirname(skills);
+    if (basename(skills) !== 'skills' || !['.agents', '.claude'].includes(basename(metadata))) continue;
+    const lock = lockFor(dirname(metadata));
+    if (!lock) continue;
+    const installed = JSON.parse(readFileSync(lock, 'utf8')).skills;
+    if (Object.hasOwn(installed ?? {}, basename(skill))) return installed[basename(skill)];
+  }
+  return null;
 }
 
 /** True when git ignores the file, so the edit is in place and there is nothing to commit. */
@@ -87,8 +116,15 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     .map((e) => ({ ...e, url: pendingPrOf(e.text) }))
     .filter((e) => e.url && (!only || e.url === only));
   if (!pending.length) console.log(`no entry has pending_pr${only ? ` ${only}` : ''}`);
+  const candidates = pending.filter((entry) => {
+    const owner = installedMapOwner(entry.file);
+    if (!owner) return true;
+    const where = relative(root, entry.file);
+    console.log(`skipped installed map ${where}; queue a fact for ${owner.source} (${owner.skillPath})`);
+    return false;
+  });
   const states = new Map();
-  for (const entry of pending) {
+  for (const entry of candidates) {
     let state = states.get(entry.url);
     if (!state) {
       try {
@@ -103,7 +139,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     if (state === 'MERGED') {
       if (apply) writeFileSync(entry.file, withoutPendingPr(entry.text));
       const ignored = isGitIgnored(entry.file);
-      console.log(`${apply ? 'removed' : 'would remove'} pending_pr from ${where} (${entry.url} merged)${ignored ? '; git-ignored, so edit in place, no commit' : ''}`);
+      console.log(`${apply ? 'removed' : 'would remove'} pending_pr from ${where} (${entry.url} merged)${ignored ? '; repo-owned and git-ignored, so keep the edit local' : ''}`);
     } else if (state === 'CLOSED') {
       console.log(`${where}: ${entry.url} closed without merging; the entry describes code that never landed, so revert those parts and drop pending_pr`);
     } else {
