@@ -8,7 +8,7 @@ Write your notes while the details are fresh, then end the run. This is the only
    - `friction`: what slowed you down. `misses`: anything an earlier phase should have caught. One line each, no story.
    - `evidence`: pointers only (a commit, a PR thread, `file:line`). Never paste content.
    - `handoff`: the state fields the next phase needs, and only those.
-2. Run `node .agents/skills/factory-conductor/scripts/state.mjs end --state <state file> <phase> --notes <file>`. If it refuses, fix the notes and run it again.
+2. Run `node .agents/skills/factory-conductor/scripts/state.mjs end --state <state file> <phase> --run-number <n> --notes <file>` with the run number from the launch prompt. If it refuses, resolve the reported issue before retrying. A different run number means the conductor has moved on.
 3. Stop. Don't start the next phase: the conductor does that.
 
 Blocked on a decision only the user can make? End with `outcome: blocked` and the question. Don't wait in the session.

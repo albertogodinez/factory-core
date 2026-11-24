@@ -16,9 +16,13 @@ const hcJson = (args) => {
 // Pure but for `get`, so the test needs no hc.
 export function liveTags(get = hcJson, tag) {
   const ls = get(tag ? ['ls', '--label', `factory.tag=${tag}`] : ['ls']);
-  if (!ls) throw new Error('hc ls failed');
-  if (tag) return (ls.terminals || []).some((t) => t.state === 'live') ? [tag] : [];
-  return (ls.terminals || []).filter((t) => t.state === 'live')
+  if (!Array.isArray(ls?.terminals)) throw new Error('hc ls failed');
+  if (tag) {
+    if (ls.terminals.some((t) => t.state === 'live')) return [tag];
+    if (ls.terminals.some((t) => !['finished', 'exited'].includes(t.state))) throw new Error('unknown hc liveness');
+    return [];
+  }
+  return ls.terminals.filter((t) => t.state === 'live')
     .map((t) => get(['get', t.address])?.labels?.['factory.tag']).filter(Boolean);
 }
 

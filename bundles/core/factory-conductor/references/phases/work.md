@@ -1,6 +1,6 @@
 # Phase: work
 
-Build what the plan says, in the ticket's worktree, and prove it works. Read the state file first: `plan`, `worktree`, `branch`, `test_cmd`, `feature_entry`, and `findings` with `status: open`.
+Build the approved slice in the ticket's worktree and prove it works. Read `intake`, `plan`, `worktree`, `branch`, `test_cmd`, `feature_entry`, and open `findings` from the state file. Use the plan for implementation detail and the intake record for the approved slice and exclusions.
 
 A `Task:` in your prompt narrows the run, such as fixing named findings. Then do only that, and keep the diff to it.
 

@@ -6,22 +6,28 @@ import { join } from 'node:path';
 import { git, makeRepo } from '../../../../tests/fixtures/make.mjs';
 import { init, load, set, start, end, kill, status, digest, launch, live, waitForRun, describe, phasePrompt, main, StateError } from './state.mjs';
 
-const fixture = () => {
+// Most state-machine tests exercise established tickets that can start work directly.
+const fixture = ({ legacy = true } = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'factory-conductor-test-'));
   const worktree = join(root, 'wt');
   mkdirSync(worktree);
   const home = join(root, 'home');
   mkdirSync(home);
   const r = init({ worktree, ticket: 'PROJ-1', stateRoot: join(root, 'state', 'PROJ-1-thing') });
+  if (legacy) {
+    delete r.state.intake;
+    writeFileSync(r.file, JSON.stringify(r.state));
+  }
   return { root, worktree, file: r.file, env: { FACTORY_HOME: home }, dispose: () => rmSync(root, { recursive: true, force: true }) };
 };
 
 test('init writes a valid state under <stateRoot>/conductor and is idempotent', () => {
-  const f = fixture(); try {
+  const f = fixture({ legacy: false }); try {
     assert.ok(f.file.endsWith(join('PROJ-1-thing', 'conductor', 'state.json')));
     const s = load(f.file);
     assert.match(s.slug, /^PROJ-1-thing-[0-9a-f]{8}$/);
     assert.equal(s.phase, null);
+    assert.equal(s.intake, null);
     assert.equal(init({ worktree: f.worktree, ticket: 'PROJ-1', stateRoot: join(f.root, 'state', 'PROJ-1-thing') }).existed, true);
   } finally { f.dispose(); }
 });
@@ -36,7 +42,7 @@ test('two state roots with the same basename get different session tags', () => 
   const f = fixture(); try {
     const a = init({ worktree: f.worktree, ticket: 'A-1', stateRoot: join(f.root, 'repo-a', 'main') });
     const b = init({ worktree: f.worktree, ticket: 'B-1', stateRoot: join(f.root, 'repo-b', 'main') });
-    assert.notEqual(start(a.file, 'work').tag, start(b.file, 'work').tag);
+    assert.notEqual(start(a.file, 'intake').tag, start(b.file, 'intake').tag);
   } finally { f.dispose(); }
 });
 
@@ -283,7 +289,7 @@ test('a linked worktree without its own project.json keeps the main checkout\'s 
     git(main, 'worktree', 'add', '-q', '-b', 'feat', wt);
     const r = init({ worktree: wt, ticket: 'PROJ-9' });
     assert.deepEqual(r.state.automation, { review: true, ci_monitor: false });
-    assert.equal(launch(r.file, 'work', { env: f.env }).via, 'subagent');
+    assert.equal(launch(r.file, 'intake', { env: f.env }).via, 'subagent');
   } finally { f.dispose(); }
 });
 
@@ -355,8 +361,209 @@ test('a plan-first run starts without a ticket, named after its plan, and intake
     const r = start(file, 'intake');
     assert.equal(r.title, 'feat-clickstream · intake');
     assert.match(status(load(file)), /^feat-clickstream phase=intake/);
+    approve(file, root, proposal({ disposition: 'file' }));
     end(file, 'intake', { phase: 'intake', outcome: 'pass', handoff: { ticket: 'PROJ-9' } });
     assert.equal(load(file).ticket, 'PROJ-9');
     assert.equal(start(file, 'work').title, 'PROJ-9 · work');
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+const proposal = (overrides = {}) => ({
+  slice: 'Implement the remaining control', owner: 'UI team', overlap: 'PR 17 owns the earlier controls',
+  disposition: 'reuse', evidence: ['src/control.js:42'], exclusions: ['Backfill is out of scope'], dependencies: [],
+  ...overrides,
+});
+
+function approve(file, root, intake) {
+  const log = join(root, 'decisions.tsv');
+  set(file, [`intake=${JSON.stringify(intake)}`, `decisions=${log}`]);
+  const revision = main(['intake-revision', '--state', file]);
+  writeFileSync(log, `ts\tphase\tdecision\twhy\tevidence\tresult\n2026-01-01\tintake\tapprove-scope\tUser approved\t${revision}\tapproved\n`);
+  return revision;
+}
+
+test('work start and launch preserve the exact blocked intake question, including on legacy runs', () => {
+  for (const legacy of [true, false]) {
+    const f = fixture({ legacy }); try {
+      start(f.file, 'intake');
+      end(f.file, 'intake', { phase: 'intake', outcome: 'blocked', question: 'Who owns this gap?' });
+      const before = readFileSync(f.file, 'utf8');
+      assert.throws(() => start(f.file, 'work'), /Who owns this gap\?/);
+      assert.throws(() => launch(f.file, 'work', { env: f.env }), /Who owns this gap\?/);
+      assert.equal(readFileSync(f.file, 'utf8'), before);
+    } finally { f.dispose(); }
+  }
+});
+
+test('approved filing can precede ready work and a changed owner invalidates approval', () => {
+  const f = fixture({ legacy: false }); try {
+    const call = (cmd, ...args) => main([cmd, '--state', f.file, ...args]);
+    assert.throws(() => start(f.file, 'work'), /Complete intake/);
+    start(f.file, 'intake');
+    const intake = proposal({ dependencies: [{ item: 'Parent branch', owner: 'API team', evidence: 'PR 17', gate: 'work', status: 'pending' }] });
+    set(f.file, [`intake=${JSON.stringify(intake)}`]);
+    assert.throws(() => call('intake-check', 'filing'), /Approve this intake scope revision/);
+    assert.throws(() => end(f.file, 'intake', { phase: 'intake', outcome: 'pass' }), /Approve this intake scope revision/);
+    const revision = approve(f.file, f.root, intake);
+    assert.equal(call('intake-check', 'filing').revision, revision);
+    end(f.file, 'intake', { phase: 'intake', outcome: 'pass' });
+    assert.throws(() => start(f.file, 'work'), /Pending prerequisite: Parent branch/);
+    set(f.file, ['intake.dependencies.0.status=ready']);
+    assert.equal(call('intake-revision'), revision);
+    assert.equal(call('intake-check', 'work').revision, revision);
+    set(f.file, ['plan=plans/other.md']);
+    assert.throws(() => start(f.file, 'work'), /Approve this intake scope revision/);
+    set(f.file, ['plan=null']);
+    set(f.file, ['intake.owner=Platform team']);
+    assert.notEqual(call('intake-revision'), revision);
+    assert.throws(() => launch(f.file, 'work', { env: f.env }), /Approve this intake scope revision/);
+  } finally { f.dispose(); }
+});
+
+test('intake holds filing for existing work and filing prerequisites', () => {
+  const f = fixture({ legacy: false }); try {
+    const check = () => main(['intake-check', '--state', f.file, 'filing']);
+    approve(f.file, f.root, proposal({ disposition: 'existing-work' }));
+    assert.throws(check, /routes this slice to existing-work/);
+    approve(f.file, f.root, proposal({ dependencies: [{ item: 'Ownership decision', owner: 'API team', evidence: 'PR 32', gate: 'filing', status: 'pending' }] }));
+    assert.throws(check, /Pending prerequisite: Ownership decision/);
+  } finally { f.dispose(); }
+});
+
+function testLauncher(f, spec) {
+  const path = join(f.worktree, '.agents', 'skills', 'fake-launcher');
+  mkdirSync(path, { recursive: true });
+  writeFileSync(join(path, 'launcher.json'), JSON.stringify(spec));
+  writeFileSync(join(f.env.FACTORY_HOME, 'config.json'), JSON.stringify({
+    adapters: { agentCLI: 'claude', sessionLauncher: 'fake-launcher' },
+  }));
+  return path;
+}
+
+test('launch pins the selected harness and approval for intake, replacement and later phases', () => {
+  const f = fixture(); try {
+    testLauncher(f, { argv: ['term', '--cwd', '{repo}', '--', '{agent}', '{prompt}'] });
+    set(f.file, ['session={"harness":"codex","approval":"auto-review"}']);
+    const codexHome = join(f.root, 'codex');
+    mkdirSync(codexHome);
+    const entry = (slug, priority, visibility = 'list') => ({ slug, priority, visibility, supported_reasoning_levels: [{ effort: 'medium' }] });
+    writeFileSync(join(codexHome, 'models_cache.json'), JSON.stringify({
+      models: [entry('fallback', 3), entry('test-sol', 1), entry('hidden', 0, 'hide')],
+    }));
+    const env = { ...f.env, CODEX_HOME: codexHome, CLAUDECODE: '1' };
+    const intake = launch(f.file, 'intake', { env });
+    assert.match(intake.command, /-- codex --approve-for-me /);
+    assert.doesNotMatch(intake.command, /model_reasoning_effort|--model /);
+    const replacement = launch(f.file, 'conductor', { env, task: 'Adopt the current phase' });
+    assert.match(replacement.command, /codex --model test-sol -c 'model_reasoning_effort="medium"' --approve-for-me/);
+    assert.equal(load(f.file).phase, 'intake');
+    assert.deepEqual(load(f.file).phases.conductor.runs[0].settings, {
+      harness: 'codex', approval: 'auto-review', model: 'test-sol', effort: 'medium',
+    });
+    end(f.file, 'intake', { phase: 'intake', outcome: 'pass' });
+    const work = launch(f.file, 'work', { env, model: 'worker-small', effort: 'low' });
+    assert.match(work.command, /codex --model worker-small -c 'model_reasoning_effort="low"' --approve-for-me/);
+    end(f.file, 'work', { phase: 'work', outcome: 'pass' });
+    const deploy = launch(f.file, 'deploy', { env });
+    assert.match(deploy.command, /-- codex --approve-for-me /);
+    assert.doesNotMatch(deploy.command, /--model /);
+  } finally { f.dispose(); }
+});
+
+test('explicit approval survives the printable fallback and a launcher without an argv slot', () => {
+  const f = fixture(); try {
+    set(f.file, ['session={"harness":"codex","approval":"user"}']);
+    testLauncher(f, { argv: ['term', 'agent={agent}', '{prompt}'] });
+    const intake = launch(f.file, 'intake', { env: f.env });
+    assert.equal(intake.via, 'manual');
+    assert.match(intake.note, /standalone \{agent\}/);
+    assert.match(intake.command, /codex --ask-for-approval on-request -c 'approvals_reviewer="user"'/);
+  } finally { f.dispose(); }
+});
+
+test('Claude uses its own session arguments and a model selected for the account', () => {
+  const f = fixture(); try {
+    testLauncher(f, { argv: ['term', '--', '{agent}', '{prompt}'] });
+    set(f.file, ['session={"harness":"claude","approval":"user"}']);
+    assert.throws(() => launch(f.file, 'conductor', { env: f.env }), /highest available claude model/);
+    assert.equal(load(f.file).phases.conductor, undefined);
+    const r = launch(f.file, 'conductor', { env: f.env, model: 'claude-test' });
+    assert.match(r.command, /claude --model claude-test --effort medium --permission-mode manual/);
+  } finally { f.dispose(); }
+});
+
+test('a session receipt verifies effective model, effort and approval routing', () => {
+  const f = fixture(); try {
+    set(f.file, ['session={"harness":"codex","approval":"auto-review"}']);
+    const r = launch(f.file, 'conductor', { model: 'test-sol', env: f.env });
+    const cli = ['receipt', '--state', f.file, 'conductor', '--run-number', String(r.n)];
+    assert.equal(main(cli, f.env).status, 'unverified');
+    const codex = join(f.root, 'codex'), dir = join(codex, 'sessions', '2026', '11', '24');
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, 'rollout-test-abc.jsonl');
+    const env = { ...f.env, CODEX_HOME: codex, CODEX_THREAD_ID: 'abc' };
+    const context = (approvals_reviewer, timestamp = new Date().toISOString()) => JSON.stringify({
+      type: 'turn_context', timestamp, payload: {
+        model: 'test-sol', effort: 'medium', approval_policy: 'on-request', approvals_reviewer, sandbox_policy: { type: 'workspace-write' },
+      },
+    });
+    writeFileSync(file, context('auto_review', '2000-01-01T00:00:00.000Z'));
+    assert.equal(main(cli, env).status, 'unverified', 'an older parent session does not verify this run');
+    writeFileSync(file, context('user'));
+    assert.deepEqual(main(cli, env).mismatched, ['approval']);
+    writeFileSync(file, context('auto_review'));
+    assert.equal(main(cli, env).status, 'verified');
+    assert.equal(load(f.file).phases.conductor.runs[0].receipt.status, 'verified');
+  } finally { f.dispose(); }
+});
+
+test('wait distinguishes unknown from exit, then records only the missing handoff for the exact run', async () => {
+  const f = fixture(); try {
+    const path = testLauncher(f, { argv: ['term', '{agent}', '{prompt}'], live: 'live.mjs', liveExact: true, close: 'close.mjs' });
+    const r = launch(f.file, 'work', { env: f.env });
+    writeFileSync(join(path, 'close.mjs'), 'throw new Error("must never close without a handoff")');
+    const liveScript = join(path, 'live.mjs');
+    writeFileSync(liveScript, 'process.exit(1)');
+    const wait = () => waitForRun(f.file, 'work', r.n, { env: f.env, seconds: 1 });
+    assert.equal((await wait()).liveness, 'unknown');
+    assert.equal(load(f.file).phase, 'work');
+    writeFileSync(liveScript, 'console.log(JSON.stringify([process.argv[3]]))');
+    assert.equal((await wait()).liveness, 'live');
+    writeFileSync(liveScript, 'console.log("[]")');
+    const missing = await wait();
+    assert.equal(missing.outcome, 'killed');
+    assert.equal(missing.missing_handoff, true);
+    assert.equal(missing.cleanup, undefined);
+    assert.match(readFileSync(missing.notes, 'utf8'), /Missing handoff/);
+    const next = launch(f.file, 'work', { env: f.env });
+    assert.throws(() => end(f.file, 'work', { phase: 'work', outcome: 'pass' }, undefined, { n: r.n }), /no open work run/);
+    assert.equal((await wait()).n, r.n);
+    assert.equal(load(f.file).phases.work.runs.at(-1).n, next.n);
+    assert.equal(load(f.file).phase, 'work');
+  } finally { f.dispose(); }
+});
+
+test('wait rechecks after an exit signal and sends cleanup only the handed-off tag', async () => {
+  const f = fixture(); try {
+    const path = testLauncher(f, { argv: ['term', '{agent}', '{prompt}'], live: 'live.mjs', liveExact: true, close: 'close.mjs' });
+    const r = launch(f.file, 'work', { env: f.env });
+    const closed = join(f.root, 'closed');
+    const cli = new URL('./state.mjs', import.meta.url).pathname;
+    const notes = join(f.root, 'handoff.json');
+    writeFileSync(notes, JSON.stringify({ phase: 'work', outcome: 'pass' }));
+    writeFileSync(join(path, 'live.mjs'), `
+      import { execFileSync } from 'node:child_process';
+      execFileSync(process.execPath, ${JSON.stringify([cli, 'end', '--state', f.file, 'work', '--run-number', String(r.n), '--notes', notes])});
+      console.log('[]');
+    `);
+    writeFileSync(join(path, 'close.mjs'), `
+      import { writeFileSync } from 'node:fs';
+      writeFileSync(${JSON.stringify(closed)}, process.argv[3]);
+      console.log('closed');
+    `);
+    const result = await waitForRun(f.file, 'work', r.n, { env: f.env, seconds: 1 });
+    assert.equal(result.outcome, 'pass');
+    assert.equal(result.cleanup, 'closed');
+    assert.equal(readFileSync(closed, 'utf8'), r.tag);
+  } finally { f.dispose(); }
 });

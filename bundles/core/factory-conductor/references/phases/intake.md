@@ -13,9 +13,26 @@ Then, either way:
    - **The map is this repo's own** (not in `.agents/factory-metadata/skills-lock.json`): `feature_entry` is the entry's file. With no entry, write one with `status: in-progress`.
    - **The map came from a bundle:** you can't edit it here. Copy the entry, or write a new one with `status: in-progress`, to `<stateRoot>/feature-map/<map name>/features/<id>.md` (`stateRoot` from `factory-context`), and hand over that path. Deploy sends it to the map's source.
    - Before the plan relies on its driving steps, replay the first two or three.
-2. Each open question in the plan names the decision and who makes it. Cite research; don't paste it.
-3. **Scope gate.** End `pass` only when the decision log records the user's yes to the plan's scope. Otherwise end `blocked`, with the scope as the `question`. With no ticket, the question also says that a yes files the ticket from the plan.
-4. **No ticket, after the yes:** file one with the tracker adapter, using the plan's ticket proposal (its title, `shape` and acceptance lines). Put the key in the plan. With no tracker adapter, leave `ticket` empty and say so in the notes.
+2. Compare each requested item with trunk, active PRs and tickets. Trace relevant triggers and inputs to their owners. Put corrections that belong in active work there as a proposed route. Split out owner decisions and prerequisites from the slice this ticket can deliver. Each open question names the decision and who makes it.
+3. Save the plan path and proposal in state with `set plan=<path> intake=<JSON>` before requesting scope approval. One proposal could look like this.
+
+   ```json
+   {
+     "slice": "Add the remaining control and its acceptance checks",
+     "owner": "UI team",
+     "overlap": "PR 17 owns the related controls",
+     "disposition": "file",
+     "evidence": ["src/controls.js:42", "PR 17"],
+     "exclusions": ["Backfill stays with the data team"],
+     "dependencies": [
+       {"item": "Parent branch available", "owner": "API team", "evidence": "PR 17", "gate": "work", "status": "pending"}
+     ]
+   }
+   ```
+
+   Use `reuse` for a linked ticket covering the approved slice, `file` for a new ticket, `existing-work` for a correction routed to active work, `defer` when ownership or scope is still unsettled, and `untracked` if there is no tracker adapter. Record explicitly when the overlap search found none. Use gate `filing` when a prerequisite affects what can be filed and `work` when it only affects when implementation can begin. Include the intended base and its availability when stacked.
+4. **Scope gate.** Print the proposal's revision with `intake-revision --state <file>`. Present the slice, routing, exclusions and prerequisites in the existing scope decision. If the revision has no approval, end `blocked` with the question and revision. The conductor records the user's decision in the existing log as phase `intake`, decision `approve-scope`, and the full revision in the evidence column. A change to the slice, owner, overlap, exclusions or dependency disposition requires new approval. Updating the readiness status of an existing prerequisite preserves the revision.
+5. **File or link.** Run `intake-check --state <file> filing` before any tracker write. File the plan's proposal only when it returns `action: file`. Search for the same approved scope before retrying a tracker call. Save the resulting key in state and in the plan. A slice routed to existing work or deferred ends with its confirmed disposition in the notes. A ticket can be linked while a work prerequisite remains pending. Record the exact prerequisite in the handoff summary so the conductor can hold work.
 
 Handoff: `plan` (the path), `feature_entry` when the project has a feature map, and `ticket` when this run filed it.
 

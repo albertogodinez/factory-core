@@ -48,6 +48,44 @@ export function findSession(env = process.env) {
   return null;
 }
 
+// Record only settings the harness actually reports for this launch. A phase
+// started inside the conductor's existing session has no receipt of its own.
+export function readSessionReceipt(env, started) {
+  const session = findSession(env);
+  if (!session?.file) return {};
+  const since = ms(started);
+  const effective = { harness: session.agent };
+  let first;
+  for (const record of records(session.file)) {
+    const time = ms(record.timestamp);
+    if (!Number.isFinite(time)) continue;
+    first ??= time;
+    if (first < since) return {};
+    if (session.agent === 'codex' && record.type === 'turn_context') {
+      const { model, effort, approval_policy, approvals_reviewer, sandbox_policy } = record.payload || {};
+      if (typeof model === 'string') effective.model = model;
+      if (typeof effort === 'string') effective.effort = effort;
+      if (approval_policy === 'on-request' && approvals_reviewer === 'user') effective.approval = 'user';
+      if (approval_policy === 'on-request' && approvals_reviewer === 'auto_review' && sandbox_policy?.type === 'workspace-write') {
+        effective.approval = 'auto-review';
+      }
+      if (!effective.approval && typeof approval_policy === 'string' && typeof approvals_reviewer === 'string') {
+        effective.approval = `${approval_policy}/${approvals_reviewer}/${sandbox_policy?.type ?? 'unknown'}`;
+      }
+      return effective;
+    }
+    if (session.agent === 'claude' && !record.isSidechain) {
+      if (record.permissionMode === 'auto') effective.approval = 'auto-review';
+      if (['default', 'manual'].includes(record.permissionMode)) effective.approval = 'user';
+      if (record.type === 'assistant' && record.message?.model && record.message.model !== '<synthetic>') {
+        effective.model = record.message.model;
+        return effective;
+      }
+    }
+  }
+  return first === undefined ? {} : effective;
+}
+
 // Claude Code writes one line per content block, each repeating its message's id and usage, so
 // messages are counted by id. Subagents keep their own logs in <session>/subagents/.
 export function readClaude(file, { since = -Infinity, until = Infinity } = {}) {

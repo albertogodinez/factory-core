@@ -31,8 +31,11 @@ Phases of one ticket run **in order, in the ticket's one worktree**. Never run t
 
 ```bash
 S() { node .agents/skills/factory-conductor/scripts/state.mjs "$@"; }   # a function: zsh doesn't word-split a variable
-S init --worktree <path> [--ticket <key>] [--plan <path>] [--recipe <skill>] # one of ticket or plan; prints the state file
-S launch --state <file> <phase> [--task "<work>"] [--what "<name>"] [--run] [--timing]
+S init --worktree <path> [--ticket <key>] [--plan <path>] [--recipe <skill>] [--harness <name>] [--approval auto-review|user]
+S intake-revision --state <file>
+S intake-check --state <file> filing|work
+S launch --state <file> <phase|conductor> [--task "<work>"] [--what "<name>"] [--model <id>] [--effort <level>] [--run] [--timing]
+S receipt --state <file> <phase|conductor> --run-number <n>
 S wait --state <file> <phase> --run-number <n> [--seconds <n>]
 S status --state <file>                                                      # one line
 S live --state <file> [--tag <tag>]                                         # open sessions, or one exact run
@@ -42,7 +45,7 @@ S set --state <file> key=value ...                                           # a
 S digest --state <file>                                                      # every run's notes, for reflect
 ```
 
-A phase ends its own run with `state.mjs end --state <file> <phase> --notes <file>`. The notes follow `schemas/phase-notes.schema.json`. Their `handoff` object is the only way a phase changes the state.
+A phase ends its own run with `state.mjs end --state <file> <phase> --run-number <n> --notes <file>`. The notes follow `schemas/phase-notes.schema.json`. Their `handoff` object carries phase results. During intake, save the proposed scope before presenting it for approval.
 
 ## Run a ticket
 
@@ -56,16 +59,24 @@ S set --state <file> automation.ci_monitor=true    # monitor this ticket's PR in
 Set a flag to `false` to disable it again. For a standing repo preference, set the corresponding boolean under `adapters.conductor` in `.agents/factory-metadata/project.json`. `init` copies those defaults to new tickets. Use `set` for an existing ticket. Users can also invoke `factory-review` or `factory-pr-ci-monitor` directly for a one-off without changing the ticket's choices.
 
 1. **Set up.** Create or find the ticket's worktree, then `init`. A plan-first run (a detailed plan, no ticket yet) passes `--plan` alone. Intake files the ticket after the user's scope yes, and until then tabs are named after the plan. On a ticket whose base is an unmerged PR, `set base=<that PR's branch>` now: review, ci-monitor and work read `base` from the state, so it can't wait for deploy. Cut the branch with `--no-track` and `git push -u origin <branch>`; a branch cut from `origin/<base>` otherwise tracks the parent, and a bare `git push` lands there. Check `git rev-parse --abbrev-ref @{u}` names this branch before any push. Claim the branch in the stack ledger with the state's `slug` as owner (`factory-stacked-pr`'s `stack.mjs claim`). A refused claim means another session owns it: ask the user. Start a decision log with `show-me-your-work` and `set decisions=<its path>`. Every call the user makes goes there, one row each. A phase reads the log, never the conversation.
-2. **Launch the next phase.** Read the two opt-ins from `status`. After work, launch review only when enabled, then deploy. After deploy, launch ci-monitor only when enabled. Otherwise give the user the confirmed PR URL, draft or open status, and local verification summary. CI and PR feedback are their handoff. End the run here without launching close. `launch` starts the selected phase and works out where it opens:
+2. **Launch the next phase.** Check `intake-check work` before dispatching a worker. Report a pending prerequisite or routing decision using the recorded owner and evidence. For scope approval, use the existing decision log and append the user’s yes with `log.mjs <path> intake approve-scope "<reason>" <revision> approved`. Use `revoke-scope` with that revision if the user withdraws approval. Restart intake to finish its handoff after a blocked decision. Read the two opt-ins from `status`. After work, launch review only when enabled, then deploy. After deploy, launch ci-monitor only when enabled. Otherwise give the user the confirmed PR URL, draft or open status, and local verification summary. CI and PR feedback are their handoff. End the run here without launching close. `launch` starts the selected phase and works out where it opens:
    - **A session launcher is configured** (`adapters.sessionLauncher`, see factory-context's `references/adapters.md`). The phase opens as its own session, in the worktree, tagged `conductor:<slug>:<phase>:<n>`. Pass `--what` with a few words on what this run does (`CI on #1029`, `fix page-view reset`, `review round 3`): that's the session's name in the tab and the sidebar, which is how the user tells a ticket's stages apart. Without `--what` the tab is `<ticket> · <phase>` and the sidebar keeps its default. With the hc launcher, that's a Herdr tab and its sidebar row. Pass `--run` to open it, or run the `command` it prints, then its `after` command. Never start a phase with your own `hc run` (or `--name`): the session then belongs to your tab, unnamed, and `live` can't see it.
-   - **No launcher** (`via: subagent`). Dispatch the printed `prompt` to a general-purpose subagent, unchanged.
-3. **Wait for the handoff.** After a successful launcher start, run `wait` in a background command with the returned phase and run number. Resume on the command's result. It returns the exact run's outcome and notes path. On `waiting`, use `live --tag <tag>` once. If the result contains the tag, wait again. If it returns `[]`, recheck the exact run before recording a missing handoff. A `null` result means liveness is unknown. For a subagent, wait for its completion event. Use the phase notes for progress.
+   - **No launcher** (`via: subagent`). Dispatch the printed `prompt` to a general-purpose subagent, unchanged. A launch with explicit session options may return `via: manual` and a command for the selected harness.
+3. **Wait for the handoff.** After a successful launcher start, run `wait` in a background command with the returned phase and run number. It returns the exact run’s outcome and notes path. When the launcher reports an exit, `wait` rechecks the run before recording a missing handoff. `waiting` with `liveness: live` means the agent is still open. `liveness: unknown` means the launcher could not establish liveness. Check older runs without launcher metadata using `live --tag <tag>`. For a subagent, wait for its completion event. After a saved handoff, an adapter can close its owned idle tab. If cleanup returns `busy`, wait again for that run before dispatching the next phase.
 4. **Route on the outcome.**
    - `pass`: follow the enabled route above. A ci-monitor run moves on to close only when `ci` is `merged`. A `pass` with any other `ci` is a rollover while monitoring is enabled. A PR that's `closed` without merging goes to the user.
    - `fail` from review or ci-monitor, with open findings: launch `work` with `--task "fix <ids>"`, then follow the enabled route. When review is enabled, the next round covers only the commits since `reviewed_range`.
    - `blocked`: ask the user the one `question`, log the answer, and launch the phase again if enabled. Resume a parked ci-monitor when the user says the PR has moved and monitoring is enabled. When review is enabled, check that `reviewed_range` ends at `head_sha` before calling the PR reviewed. Review any later commits first.
    - Stuck: the phase is looping, a session vanished, or the same check failed twice. `kill` it with the reason and relaunch it with a narrower `--task`. The reason is evidence for reflect.
 5. **Close.** When the enabled monitor confirms the merge, launch `close`. For a manually monitored PR, resume close only when asked and after verifying the merge. Close runs `factory-reflect` once for the ticket over `digest`.
+
+## Session settings
+
+Set the harness and approval routing at intake with `init --harness <name> --approval <auto-review|user>`. For an existing ticket use `set session.harness=<name> session.approval=<choice>`. The selection follows the ticket through replacement conductors and phase launches. For Codex, `auto-review` uses `--approve-for-me`. For Claude, it selects the harness’s auto permission mode. An unset approval choice uses the harness default. Phase model and effort use harness defaults unless that launch passes overrides.
+
+Start or replace a conductor with `launch conductor --task "<handoff path and next action>" --run`. It adopts the state and open phase. Codex selects the highest-ranked listed model supporting medium effort from its local catalog. When the harness has no readable ranked catalog, choose its highest available model in the harness picker and pass its ID with `--model`. The conductor runs at medium effort. For the known Codex selection, pass `--model gpt-6.2-sol` if the catalog is unavailable.
+
+A fresh session runs the printed `receipt` command at startup. It stores the settings the harness reports and compares them with the launch request. Report a mismatch before proceeding. A receipt with missing fields reports which settings remain unverified.
 
 ## Rules
 
@@ -76,7 +87,7 @@ Set a flag to `false` to disable it again. For a standing repo preference, set t
 - **One question at a time goes to the user,** and only one a phase has marked `blocked`. Answer a phase's question from the plan or the decision log first.
 - **No screenshots, recordings or long logs in the conductor.** Keep the path, not the bytes.
 - **Diagnose slow launches with `launch --run --timing`.** It reports preparation, process start, and tab registration in milliseconds. Default launches omit timings. The launcher handles terminal placement and naming.
-- **Notes before exit, always.** A phase that dies without notes gets `kill` notes from you. A failed run teaches the most.
+- **Notes before exit, always.** The exact-run wait records a missing handoff for a phase that exits without saving notes. A failed run teaches the most.
 - **Measure per phase.** `digest` totals the runs, wall time, rounds, turns and peak context for each phase, with tokens, model time and a `by_model` split for the runs `end` measured from their session logs (`scripts/usage.mjs`; `measured` counts them). Compare these across tickets before you change a phase's prompt, skill or model.
 - **Look before you spawn.** Before `launch` for a ticket, check `live`, the session launcher's own list, `gh pr list --search <KEY>`, and the worktrees and branches for the key. An existing run is adopted, not duplicated.
 - **Look before you alarm.** Before telling the user a worker's worktree holds changes nobody made, read `git log -3`, `git reflog -5`, run `git fetch`, and read the worker's last notes. A merge in progress looks like foreign staged files.

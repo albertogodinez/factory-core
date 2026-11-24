@@ -46,10 +46,17 @@ export function placeArgs(repo, terminals = liveTerminals(), tab = freshTab) {
   return space ? ['--label', `herdr.space=${space}`, '--label', `herdr.tab=${tab()}`] : [];
 }
 
+export function placeForParent(repo, parent, get = hcJson, tab = freshTab) {
+  const space = parent && get(['get', parent])?.labels?.['herdr.space'];
+  return placeArgs(repo, space ? [{ cwd: repo, space }] : liveTerminals(get), tab);
+}
+
 const self = fileURLToPath(import.meta.url);
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
-  const i = process.argv.indexOf('--repo');
-  const repo = i > 0 ? process.argv[i + 1] : null;
-  if (!repo) { process.stderr.write('usage: place.mjs --repo <path>\n'); process.exit(2); }
-  process.stdout.write(`${JSON.stringify(placeArgs(repo))}\n`);
+  const [flag, repo, parentFlag, parent] = process.argv.slice(2);
+  if (flag !== '--repo' || !repo || (parentFlag && (parentFlag !== '--parent' || !parent))) {
+    process.stderr.write('usage: place.mjs --repo <path> [--parent <terminal>]\n');
+    process.exit(2);
+  }
+  process.stdout.write(`${JSON.stringify(placeForParent(repo, parent))}\n`);
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickSpace, placeArgs, liveTerminals, freshTab } from './place.mjs';
+import { pickSpace, placeArgs, liveTerminals, freshTab, placeForParent } from './place.mjs';
 
 test('pickSpace: the space of a terminal in the repo, else the busiest, else none', () => {
   const ts = [
@@ -28,4 +28,18 @@ test('liveTerminals reads each placed terminal\'s labels through hc get', () => 
     : { cwd: '/a', foreground: { cwd: '/a/sub' }, labels: { 'herdr.space': 'sp1' } });
   assert.deepEqual(liveTerminals(fake), [{ cwd: '/a', foregroundCwd: '/a/sub', space: 'sp1' }], 'an unplaced terminal is skipped');
   assert.deepEqual(liveTerminals(() => null), [], 'no hc: no terminals');
+});
+
+test('the conductor space wins even when the phase worktree is open elsewhere', () => {
+  const calls = [];
+  const get = (args) => {
+    calls.push(args);
+    if (args[0] === 'ls') return { terminals: [{ address: 't2', cwd: '/repo/task', where: 'elsewhere' }] };
+    if (args[1] === 't1') return { labels: { 'herdr.space': 'parent' } };
+    if (args[1] === 't2') return { labels: { 'herdr.space': 'other' } };
+    return null;
+  };
+  assert.deepEqual(placeForParent('/repo/task', 't1', get, () => 'tbX'), ['--label', 'herdr.space=parent', '--label', 'herdr.tab=tbX']);
+  assert.deepEqual(calls, [['get', 't1']]);
+  assert.deepEqual(placeForParent('/repo/task', 'missing', get, () => 'tbY'), ['--label', 'herdr.space=other', '--label', 'herdr.tab=tbY']);
 });

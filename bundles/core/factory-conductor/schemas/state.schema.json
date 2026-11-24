@@ -4,6 +4,19 @@
   "description": "The one file every phase of a ticket reads and writes. Phases hand over through it, never through a transcript.",
   "type": "object",
   "required": ["version", "slug", "ticket", "worktree", "phases"],
+  "$defs": {
+    "sessionSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["harness"],
+      "properties": {
+        "harness": { "type": "string", "minLength": 1 },
+        "approval": { "enum": ["auto-review", "user"] },
+        "model": { "type": "string", "minLength": 1 },
+        "effort": { "type": "string", "minLength": 1 }
+      }
+    }
+  },
   "properties": {
     "version": { "const": 1 },
     "slug": { "type": "string", "minLength": 1 },
@@ -19,6 +32,43 @@
     "pr": { "type": ["integer", "null"] },
     "head_sha": { "type": ["string", "null"] },
     "reviewed_range": { "type": ["string", "null"], "description": "base..head the last review round covered." },
+    "session": {
+      "type": "object",
+      "description": "Ticket-wide harness and explicit approval routing.",
+      "additionalProperties": false,
+      "properties": {
+        "harness": { "type": "string", "minLength": 1 },
+        "approval": { "enum": ["auto-review", "user"] }
+      }
+    },
+    "intake": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["slice", "owner", "overlap", "disposition", "evidence", "exclusions", "dependencies"],
+      "properties": {
+        "slice": { "type": "string", "minLength": 1 },
+        "owner": { "type": "string", "minLength": 1 },
+        "overlap": { "type": "string", "minLength": 1 },
+        "disposition": { "enum": ["file", "reuse", "existing-work", "defer", "untracked"] },
+        "evidence": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "exclusions": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["item", "owner", "evidence", "gate", "status"],
+            "properties": {
+              "item": { "type": "string", "minLength": 1 },
+              "owner": { "type": "string", "minLength": 1 },
+              "evidence": { "type": "string", "minLength": 1 },
+              "gate": { "enum": ["filing", "work"] },
+              "status": { "enum": ["ready", "pending"] }
+            }
+          }
+        }
+      }
+    },
     "automation": {
       "type": "object",
       "description": "Optional phases enabled for this ticket. Missing flags are off.",
@@ -69,11 +119,24 @@
                 "ended": { "type": "string" },
                 "wall_ms": { "type": "integer" },
                 "tag": { "type": "string" },
+                "launcher": { "type": "string" },
+                "missing_handoff": { "type": "boolean" },
                 "role": { "type": "string", "description": "Who the session is: intake, worker, reviewer, deploy, monitor, close." },
                 "what": { "type": "string", "description": "A few words on what this run does, shown with the role where the launcher shows the session." },
                 "outcome": { "enum": ["pass", "fail", "blocked", "killed"] },
                 "model": { "type": "string", "description": "The model the run ran on, when end measured it from the session log." },
-                "notes": { "type": "string" }
+                "notes": { "type": "string" },
+                "settings": { "$ref": "#/$defs/sessionSettings" },
+                "receipt": {
+                  "type": "object",
+                  "required": ["effective", "status"],
+                  "properties": {
+                    "effective": { "type": "object", "additionalProperties": { "type": "string" } },
+                    "status": { "enum": ["verified", "unverified", "mismatch"] },
+                    "missing": { "type": "array", "items": { "type": "string" } },
+                    "mismatched": { "type": "array", "items": { "type": "string" } }
+                  }
+                }
               }
             }
           }
