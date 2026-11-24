@@ -39,7 +39,7 @@ test('the conductor space wins even when the phase worktree is open elsewhere', 
     if (args[1] === 't2') return { labels: { 'herdr.space': 'other' } };
     return null;
   };
-  assert.deepEqual(placeForParent('/repo/task', 't1', get, () => 'tbX'), ['--label', 'herdr.space=parent', '--label', 'herdr.tab=tbX']);
+  assert.deepEqual(placeForParent('/repo/task', 't1', get, () => 'tbX'), ['--label', 'herdr.space=parent', '--label', 'herdr.tab=tbX', '--label', 'agent.parent=t1']);
   assert.deepEqual(calls, [['get', 't1']]);
-  assert.deepEqual(placeForParent('/repo/task', 'missing', get, () => 'tbY'), ['--label', 'herdr.space=other', '--label', 'herdr.tab=tbY']);
+  assert.deepEqual(placeForParent('/repo/task', 'missing', get, () => 'tbY'), ['--label', 'herdr.space=other', '--label', 'herdr.tab=tbY'], 'no live parent: no agent.parent');
 });

@@ -46,9 +46,13 @@ export function placeArgs(repo, terminals = liveTerminals(), tab = freshTab) {
   return space ? ['--label', `herdr.space=${space}`, '--label', `herdr.tab=${tab()}`] : [];
 }
 
+// A phase runs with --no-parent so it gets its own tab, which leaves hc's parent empty. The
+// agent.parent label names the conductor instead, so a sidebar can nest the phase under it.
 export function placeForParent(repo, parent, get = hcJson, tab = freshTab) {
-  const space = parent && get(['get', parent])?.labels?.['herdr.space'];
-  return placeArgs(repo, space ? [{ cwd: repo, space }] : liveTerminals(get), tab);
+  const found = parent ? get(['get', parent]) : null;
+  const space = found?.labels?.['herdr.space'];
+  const placed = placeArgs(repo, space ? [{ cwd: repo, space }] : liveTerminals(get), tab);
+  return found ? [...placed, '--label', `agent.parent=${parent}`] : placed;
 }
 
 const self = fileURLToPath(import.meta.url);
