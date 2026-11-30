@@ -1,6 +1,7 @@
 // factory install / update / remove / link / doctor against throwaway repos.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, symlinkSync, lstatSync, readlinkSync, appendFileSync, rmSync, readdirSync, chmodSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -275,6 +276,36 @@ test('install into a hub with a registry writes a workspace pointer, so the regi
   const o = JSON.parse(ctx.stdout);
   assert.equal(o.mode, 'workspace');
   assert.deepEqual(o.neighbors.map((n) => n.name), ['other']);
+});
+
+test('skill locks survive text line-ending conversion but still detect edits', async () => {
+  const { hashDir } = await import('../bin/factory.mjs');
+  const d = personalRepo('line-endings');
+  assert.equal(factory(['install', 'core', 'extra', '--commit'], d).status, 0);
+  const skill = join(d, '.agents/skills/extra-skill');
+  const file = join(skill, 'SKILL.md');
+  const lf = readFileSync(file, 'utf8');
+  const crlf = lf.replace(/\n/g, '\r\n');
+  const lockPath = join(d, '.agents/factory-metadata/skills-lock.json');
+  const lock = json(lockPath);
+  writeFileSync(file, crlf);
+  assert.equal(hashDir(skill), lock.skills['extra-skill'].computedHash);
+  assert.doesNotMatch(factory(['doctor'], d).out, /FAIL lock hashes/);
+
+  // Old Windows installs recorded the raw CRLF bytes.
+  lock.skills['extra-skill'].computedHash = createHash('sha256').update('SKILL.md\0').update(crlf).update('\0').digest('hex');
+  write(lockPath, lock);
+  writeFileSync(file, lf);
+  assert.match(factory(['list'], d).out, /extra-skill\s+extra\s+.*ok/);
+  assert.doesNotMatch(factory(['update'], d).err, /was edited/);
+  appendFileSync(file, 'a real edit\n');
+  assert.match(factory(['update'], d).err, /extra-skill: the installed copy was edited/);
+
+  const binary = join(skill, 'asset.bin');
+  writeFileSync(binary, Buffer.from([0, 13, 10]));
+  const before = hashDir(skill);
+  writeFileSync(binary, Buffer.from([0, 10]));
+  assert.notEqual(hashDir(skill), before);
 });
 
 test('tests are not installed; an install from before (hash v1) is not "edited", and update migrates it', async () => {

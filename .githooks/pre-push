@@ -1,4 +1,4 @@
 #!/bin/sh
 set -e
-# The whole suite before anything leaves the machine: pre-commit runs only the tests a change needs.
-env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE node tests/run.mjs
+# Require a passing full suite before push. Reuse the pre-commit result for the same tree.
+env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE node tests/run.mjs --push

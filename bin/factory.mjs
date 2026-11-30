@@ -30,6 +30,7 @@ import {
 } from 'node:fs';
 import { join, dirname, resolve, relative, basename, sep } from 'node:path';
 import { createHash } from 'node:crypto';
+import { isUtf8 } from 'node:buffer';
 import { spawnSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
@@ -76,7 +77,7 @@ const SKIP = {
 };
 export const installs = (name) => !SKIP[HASH_VERSION](name);
 
-export function hashDir(dir, version = HASH_VERSION) {
+function digestDir(dir, version, lineEndings) {
   const skip = SKIP[version] || SKIP[HASH_VERSION];
   const h = createHash('sha256');
   const walk = (d) => {
@@ -84,11 +85,32 @@ export function hashDir(dir, version = HASH_VERSION) {
       const p = join(d, e);
       const st = statSync(p);
       if (st.isDirectory()) walk(p);
-      else { h.update(posix(relative(dir, p))); h.update('\0'); h.update(readFileSync(p)); h.update('\0'); }
+      else {
+        let bytes = readFileSync(p);
+        if (lineEndings !== 'raw' && bytes.includes(10) && isUtf8(bytes)) {
+          const text = bytes.toString('utf8');
+          if (!/[\x00-\x08\x0e-\x1f]/.test(text)) {
+            const normalized = text.replace(/\r?\n/g, lineEndings === 'crlf' ? '\r\n' : '\n');
+            if (normalized !== text) bytes = Buffer.from(normalized);
+          }
+        }
+        h.update(posix(relative(dir, p))).update('\0').update(bytes).update('\0');
+      }
     }
   };
   walk(dir);
   return h.digest('hex');
+}
+
+export function hashDir(dir, version = HASH_VERSION) {
+  return digestDir(dir, version, 'lf');
+}
+
+function matchesSkillHash(dir, expected, version) {
+  // Older locks may have hashed the original checkout's bytes, including CRLF.
+  return hashDir(dir, version) === expected
+    || digestDir(dir, version, 'raw') === expected
+    || digestDir(dir, version, 'crlf') === expected;
 }
 
 function git(cwd, ...args) {
@@ -376,7 +398,7 @@ async function install(bundleNames, opts, { isUpdate = false } = {}) {
           }
           continue;
         }
-        if (hashDir(dest(n), lock.hashVersion || 1) !== mine.computedHash && !opts.force) { edited.push(n); continue; }
+        if (!opts.force && !matchesSkillHash(dest(n), mine.computedHash, lock.hashVersion || 1)) { edited.push(n); continue; }
         report.push(`update ${n}`);
       } else if (thirdParty?.skills?.[n]) {
         report.push(`replace ${n} (was ${thirdParty.skills[n].source})`);
@@ -552,7 +574,7 @@ function list(opts) {
   out(`${root} (${lock.mode}; bundles: ${(lock.bundles || []).join(', ')})`);
   for (const [n, s] of Object.entries(lock.skills).sort()) {
     const d = join(root, '.agents', 'skills', n);
-    const state = !existsSync(d) ? 'MISSING' : hashDir(d, lock.hashVersion || 1) === s.computedHash ? 'ok' : 'EDITED';
+    const state = !existsSync(d) ? 'MISSING' : matchesSkillHash(d, s.computedHash, lock.hashVersion || 1) ? 'ok' : 'EDITED';
     out(`  ${n.padEnd(32)} ${s.bundle.padEnd(8)} ${s.sourceRev || ''} ${state}`);
   }
 }
@@ -605,7 +627,10 @@ async function doctor(opts) {
   const third = readJson(join(root, 'skills-lock.json'), { skills: {} });
   const dup = names.filter((n) => third.skills?.[n]);
   check('no colliding skills', dup.length === 0, dup.length ? `also in skills-lock.json: ${dup.join(', ')}` : '');
-  const edited = names.filter((n) => existsSync(join(root, '.agents', 'skills', n)) && hashDir(join(root, '.agents', 'skills', n), lock.hashVersion || 1) !== lock.skills[n].computedHash);
+  const edited = names.filter((n) => {
+    const d = join(root, '.agents', 'skills', n);
+    return existsSync(d) && !matchesSkillHash(d, lock.skills[n].computedHash, lock.hashVersion || 1);
+  });
   const missing = names.filter((n) => !existsSync(join(root, '.agents', 'skills', n, 'SKILL.md')));
   check('lock hashes', !edited.length && !missing.length, [edited.length && `edited: ${edited.join(', ')}`, missing.length && `missing: ${missing.join(', ')}`].filter(Boolean).join('; '));
   if (lock.mode === 'local') {
@@ -616,7 +641,7 @@ async function doctor(opts) {
   let behind = [];
   try {
     const src = bundleSources();
-    behind = names.filter((n) => { const s = lock.skills[n]; const d = join(src[s.bundle] || '', n); return existsSync(d) && hashDir(d) !== s.computedHash; });
+    behind = names.filter((n) => { const s = lock.skills[n]; const d = join(src[s.bundle] || '', n); return existsSync(d) && !matchesSkillHash(d, s.computedHash, HASH_VERSION); });
   } catch {}
   check('up to date with sources', !behind.length, behind.length ? `${behind.length} changed upstream; run factory update` : '', 'warn');
 
@@ -994,7 +1019,7 @@ function editedCopies(root, lock) {
   const out = [];
   for (const [n, s] of Object.entries(lock.skills || {})) {
     const d = join(root, '.agents', 'skills', n);
-    try { if (newer(d) && hashDir(d, lock.hashVersion || 1) !== s.computedHash) out.push({ name: n, source: s.source, skillPath: s.skillPath }); } catch {}
+    try { if (newer(d) && !matchesSkillHash(d, s.computedHash, lock.hashVersion || 1)) out.push({ name: n, source: s.source, skillPath: s.skillPath }); } catch {}
   }
   return out;
 }

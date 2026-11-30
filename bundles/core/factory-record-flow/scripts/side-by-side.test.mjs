@@ -14,6 +14,8 @@ const CROP = '200x100+20+20';
 let dir;
 const HAS_MEDIA = ['ffmpeg', 'ffprobe'].every((bin) => spawnSync(bin, ['-version'], { stdio: 'ignore' }).status === 0);
 const mediaTest = HAS_MEDIA ? test : test.skip;
+const cliOptions = { skip: !HAS_MEDIA ? 'requires ffmpeg and ffprobe' :
+  spawnSync('magick', ['-version'], { stdio: 'ignore' }).status !== 0 ? 'requires magick' : false };
 const ffmpeg = (...a) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...a]);
 
 before(() => {
@@ -38,7 +40,7 @@ mediaTest('returns null when the synced region never changes', () => {
   assert.equal(firstChange(join(dir, 'still.mp4'), CROP), null);
 });
 
-mediaTest('refuses with exit 3 and writes nothing when a take has no pane change to sync on', () => {
+test('refuses with exit 3 and writes nothing when a take has no pane change to sync on', cliOptions, () => {
   const out = join(dir, 'out.mp4');
   const r = spawnSync('node', [SCRIPT, '--before', join(dir, 'change.mp4'), '--after', join(dir, 'still.mp4'), '--out', out, '--sync-crop', CROP]);
   assert.equal(r.status, 3, r.stderr.toString());
@@ -46,7 +48,7 @@ mediaTest('refuses with exit 3 and writes nothing when a take has no pane change
   assert.equal(existsSync(out), false);
 });
 
-mediaTest('stacks two synced takes when both have a pane change', () => {
+test('stacks two synced takes when both have a pane change', cliOptions, () => {
   const out = join(dir, 'ok.mp4');
   const r = spawnSync('node', [SCRIPT, '--before', join(dir, 'change.mp4'), '--after', join(dir, 'change.mp4'), '--out', out, '--sync-crop', CROP, '--lead', '0.5', '--tail', '0']);
   assert.equal(r.status, 0, r.stderr.toString());
@@ -54,7 +56,7 @@ mediaTest('stacks two synced takes when both have a pane change', () => {
   assert.deepEqual([w, h], [1924, 600]);
 });
 
-mediaTest('adds a caption band under both halves when given captions', () => {
+test('adds a caption band under both halves when given captions', cliOptions, () => {
   const caps = join(dir, 'caps.jsonl');
   writeFileSync(caps, '{"at":0.5,"text":"Pane opens"}\n{"at":1.5,"text":"Results land"}\n');
   const out = join(dir, 'cap.mp4');
@@ -69,7 +71,7 @@ mediaTest('takes that start on different screens differ at the first frame', () 
   assert.ok(startDifference(join(dir, 'change.mp4'), join(dir, 'still.mp4')) < 5);
 });
 
-mediaTest('refuses with exit 4 when the takes start in different states, unless allowed', () => {
+test('refuses with exit 4 when the takes start in different states, unless allowed', cliOptions, () => {
   const out = join(dir, 'start.mp4');
   const args = ['--before', join(dir, 'dark.mp4'), '--after', join(dir, 'change.mp4'), '--out', out, '--sync-crop', CROP, '--before-click', '0.5', '--after-click', '1', '--lead', '0.5', '--tail', '0'];
   const r = spawnSync('node', [SCRIPT, ...args]);
@@ -82,7 +84,7 @@ mediaTest('a given click offset needs a frame change near it', () => {
   assert.equal(changesNear(join(dir, 'change.mp4'), 2.4), false);
 });
 
-mediaTest('refuses with exit 3 when a given click has no change near it', () => {
+test('refuses with exit 3 when a given click has no change near it', cliOptions, () => {
   const out = join(dir, 'badclick.mp4');
   const r = spawnSync('node', [SCRIPT, '--before', join(dir, 'change.mp4'), '--after', join(dir, 'change.mp4'), '--out', out, '--before-click', '2.5', '--after-click', '1', '--lead', '0.5', '--tail', '0']);
   assert.equal(r.status, 3, r.stderr.toString());

@@ -10,17 +10,17 @@ import { bandSize, readCaptions } from './caption.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./caption.mjs', import.meta.url));
 let dir;
-const HAS_MEDIA = ['ffmpeg', 'ffprobe'].every((bin) => spawnSync(bin, ['-version'], { stdio: 'ignore' }).status === 0);
-const mediaTest = HAS_MEDIA ? test : test.skip;
+const missingMedia = ['ffmpeg', 'ffprobe', 'magick'].filter((bin) => spawnSync(bin, ['-version'], { stdio: 'ignore' }).status !== 0);
+const cliOptions = { skip: missingMedia.length ? 'requires ' + missingMedia.join(', ') : false };
 
 before(() => {
-  if (!HAS_MEDIA) return;
   dir = mkdtempSync(join(tmpdir(), 'caption-test-'));
+  if (missingMedia.length) return;
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=white:s=1440x900:d=3:r=30', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'take.mp4')]);
 });
 after(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
 
-mediaTest('reads captions in time order and refuses a malformed line', () => {
+test('reads captions in time order and refuses a malformed line', () => {
   const ok = join(dir, 'ok.jsonl');
   writeFileSync(ok, '{"at":2,"text":"Results"}\n\n{"at":0.4,"text":"Prompt sent"}\n');
   assert.deepEqual(readCaptions(ok).map((c) => c.text), ['Prompt sent', 'Results']);
@@ -29,7 +29,7 @@ mediaTest('reads captions in time order and refuses a malformed line', () => {
   assert.throws(() => readCaptions(bad), /bad\.jsonl:1/);
 });
 
-mediaTest('burns a band under the video, sized for the video width', () => {
+test('burns a band under the video, sized for the video width', cliOptions, () => {
   const caps = join(dir, 'caps.jsonl');
   writeFileSync(caps, '{"at":0,"text":"Nav bar not showing up"}\n{"at":1.5,"text":"Quick replies at 16/22"}\n');
   const out = join(dir, 'out.mp4');
@@ -39,7 +39,7 @@ mediaTest('burns a band under the video, sized for the video width', () => {
   assert.deepEqual([w, h], [1440, 900 + bandSize(1440).height]);
 });
 
-mediaTest('refuses an empty captions file and writes nothing', () => {
+test('refuses an empty captions file and writes nothing', cliOptions, () => {
   const caps = join(dir, 'none.jsonl');
   writeFileSync(caps, '\n');
   const out = join(dir, 'none.mp4');
