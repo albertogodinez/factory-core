@@ -77,7 +77,7 @@ Set the harness and approval routing at intake with `init --harness <name> --app
 
 Start or replace a conductor with `launch conductor --task "<handoff path and next action>" --run`. It adopts the state and open phase. Codex selects the highest-ranked listed model supporting medium effort from its local catalog. When the harness has no readable ranked catalog, choose its highest available model in the harness picker and pass its ID with `--model`. The conductor runs at medium effort. For the known Codex selection, pass `--model gpt-6.2-sol` if the catalog is unavailable.
 
-A fresh session runs the printed `receipt` command at startup. It stores the settings the harness reports and compares them with the launch request. Report a mismatch before proceeding. A receipt with missing fields reports which settings remain unverified.
+A fresh session runs the printed `receipt` command at startup. It stores the settings the harness reports and compares them with the launch request. Report a mismatch before proceeding. A receipt with missing fields reports which settings remain unverified. `wait` repeats a mismatch as `settings_mismatch` in the handoff. A launch `warning` naming an inherited `CLAUDE_CODE_SUBAGENT_MODEL` means the phase would run on that model: pass `--model` unless that's the intent.
 
 ## Rules
 

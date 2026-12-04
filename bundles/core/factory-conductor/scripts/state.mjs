@@ -250,6 +250,14 @@ function launchWarning(worktree) {
   return install ? `no node_modules in ${worktree}: the phase runs \`${install}\` before building` : null;
 }
 
+// A Claude session started without --model inherits the shell's CLAUDE_CODE_SUBAGENT_MODEL: every phase of one
+// ticket ran on it unnoticed. Name it so the conductor passes --model or accepts it.
+function inheritedModel(agent, options, env) {
+  const inherited = env.CLAUDE_CODE_SUBAGENT_MODEL;
+  if (agent.name !== 'claude' || options.requested.model || !inherited) return null;
+  return `CLAUDE_CODE_SUBAGENT_MODEL=${inherited} is set, so this session may run on ${inherited}: pass --model to choose`;
+}
+
 // Start a phase run and say how to open it: in its own launcher session (a terminal tab named by --what,
 // such as "CI on #1029", else "<ticket> · <phase>") when the machine has a launcher, else as a subagent of the conductor.
 export function launch(file, phase, { task, what, model, effort, require = [], run = false, timing = false, env = process.env } = {}) {
@@ -291,7 +299,7 @@ export function launch(file, phase, { task, what, model, effort, require = [], r
     const r = recordStart(file, state, runInfo, at, {
       settings: freshSession ? options.requested : undefined, launcher: l.via !== 'print' ? launcher : undefined, require });
     return { r, path: base.path, prompt: freshSession ? prompt : base.prompt, launcher, skillsDirs, l, manual: explicit,
-      warning: launchWarning(state.worktree) };
+      warning: [launchWarning(state.worktree), inheritedModel(agent, options, env)].filter(Boolean).join('; ') || null };
   });
   mark('prepare');
   const result = { ...r, via: l.via, prompt, promptFile: path, ...(warning ? { warning } : {}), ...(timing ? { timing_ms } : {}) };
@@ -324,9 +332,12 @@ function exactRun(state, phase, n) {
   return run;
 }
 
+// A run whose session reported other settings than the launch asked for says so in its handoff.
 function handoff(phase, run, cleanup) {
   return { phase, n: run.n, outcome: run.outcome, notes: run.notes,
-    ...(run.missing_handoff ? { missing_handoff: true } : {}), ...(cleanup ? { cleanup } : {}) };
+    ...(run.missing_handoff ? { missing_handoff: true } : {}), ...(cleanup ? { cleanup } : {}),
+    ...(run.receipt?.status === 'mismatch' ? { settings_mismatch: Object.fromEntries(run.receipt.mismatched
+      .map((k) => [k, { requested: run.settings[k], effective: run.receipt.effective[k] }])) } : {}) };
 }
 
 export function receipt(file, phase, n, env = process.env) {

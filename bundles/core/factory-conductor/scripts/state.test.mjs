@@ -666,3 +666,21 @@ test('wait reports a session that went idle without ending its run at once, and 
     assert.match(run(601).stderr, /repeat wait while it exits 3/);
   } finally { f.dispose(); }
 });
+
+test('a Claude launch without --model names an inherited subagent model, and wait reports a settings mismatch', async () => {
+  const f = fixture(); try {
+    testLauncher(f, { argv: ['term', '--', '{agent}', '{prompt}'] });
+    const env = { ...f.env, CLAUDE_CODE_SUBAGENT_MODEL: 'small' };
+    const r = launch(f.file, 'work', { env });
+    assert.match(r.warning, /CLAUDE_CODE_SUBAGENT_MODEL=small .*pass --model/);
+    end(f.file, 'work', { phase: 'work', outcome: 'pass', live: 'skipped: 4: no UI' });
+    const d = launch(f.file, 'deploy', { env, model: 'big' });
+    assert.equal(d.warning, undefined);
+    const s = load(f.file);
+    s.phases.deploy.runs[0].receipt = { status: 'mismatch', mismatched: ['model'], effective: { harness: 'claude', model: 'small' } };
+    writeFileSync(f.file, JSON.stringify(s));
+    end(f.file, 'deploy', { phase: 'deploy', outcome: 'pass' });
+    assert.deepEqual((await waitForRun(f.file, 'deploy', d.n, { env: f.env, seconds: 1 })).settings_mismatch,
+      { model: { requested: 'big', effective: 'small' } });
+  } finally { f.dispose(); }
+});
