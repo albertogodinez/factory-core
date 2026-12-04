@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -92,6 +92,27 @@ for (const to of ['codex', 'claude']) {
     assert.match(json.reason, /re-pin/);
   });
 }
+
+// A HOME with Claude Code's catalog cache and a Codex snapshot, each listing `extra` beside the pins.
+function catalogs(dir, extra) {
+  const home = path.join(dir, 'home'), cache = path.join(home, '.claude/cache/model-catalog');
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(path.join(cache, 'a-cc.json'), JSON.stringify({ fetchedAt: Date.now(), catalog: { config: { models: [pins.claude.model, ...extra].map((id) => ({ id })) } } }));
+  const snapshot = path.join(dir, 'model-catalog.json');
+  writeFileSync(snapshot, JSON.stringify({ fetchedAt: Date.now(), codex: [pins.codex.model, ...extra] }));
+  return { HOME: home, FACTORY_MODEL_CATALOG: snapshot };
+}
+
+test('--preflight names a stale pin for the reviewer it would run, and is quiet when the pin is newest', () => {
+  const dir = sandbox();
+  const newer = { codex: 'gpt-99-sol', claude: 'claude-opus-99' };
+  for (const to of ['codex', 'claude']) {
+    const stale = run(dir, ['--preflight', '--to', to], catalogs(dir, [newer[to]])).json;
+    assert.equal(stale.status, 'ready');
+    assert.match(stale.stale ?? '', new RegExp(`${newer[to]} is newer than the pinned ${pins[to].model}`), to);
+    assert.equal(run(dir, ['--preflight', '--to', to], catalogs(dir, [])).json.stale, undefined, to);
+  }
+});
 
 test('--model with the pinned id is not reported as an override', () => {
   const dir = sandbox();

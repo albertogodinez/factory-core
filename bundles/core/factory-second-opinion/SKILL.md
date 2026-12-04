@@ -17,7 +17,7 @@ If `factory-second-opinion-*` companion is installed, read it first.
    node .agents/skills/factory-second-opinion/scripts/dispatch.mjs \
      --prompt tmp/second-opinion/<slug>.md --out tmp/second-opinion/<slug>.out.md --cd <repo>
    ```
-   Add `--preflight` (no other arguments) to learn which reviewer would run without running it. It takes about a second.
+   Add `--preflight` (no other arguments) to learn which reviewer would run without running it. It takes about a second. A `"stale"` field means a newer model of the pin's family exists: the review still runs, and you report the stale pin as a failure (see Keep the models current).
 
    When the user names a model, pass `--model <id>` (for Codex, take the id from `codex debug models`) instead of calling the CLI by hand: only the script checks the tree and handles fallback. The pin stays the default, and the JSON line gains `"pinned"` whenever the override differs from it, so say which model actually ran. After changing `dispatch.mjs`, run `node --test .agents/skills/factory-second-opinion/scripts/dispatch.test.mjs`: it runs the script against fake `codex` and `claude` binaries and calls no model.
 3. Read the JSON line it prints:

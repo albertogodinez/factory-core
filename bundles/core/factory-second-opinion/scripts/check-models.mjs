@@ -8,7 +8,7 @@
  *   node check-models.mjs --sync     also writes the codex pin into ~/.codex/config.toml as its default model
  *
  * Sources:
- *   Codex   `codex debug models` (live, per account), saved to tmp/model-catalog.json for the offline check
+ *   Codex   `codex debug models` (live, per account), saved to tmp/model-catalog.json (or $FACTORY_MODEL_CATALOG) for the offline check
  *   Claude  ~/.claude/cache/model-catalog/*-cc.json (Claude Code's own catalog cache; the CLI has no list command)
  *
  * Catalogs differ per account, so "stale" is advice for whoever runs this, not repo truth.
@@ -39,7 +39,7 @@ function codexRefuses(model) {
     { encoding: 'utf8', timeout: 120000 });
   return /model_not_found|model is not supported/i.test(`${r.stdout ?? ''}\n${r.stderr ?? ''}`);
 }
-const snapshot = path.join(here, '../../../../tmp/model-catalog.json');
+const snapshot = process.env.FACTORY_MODEL_CATALOG || path.join(here, '../../../../tmp/model-catalog.json');
 
 function codexCatalog() {
   if (online) {

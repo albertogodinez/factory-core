@@ -39,3 +39,5 @@ If `.agents/skills/factory-second-opinion` is installed, a second `general` runs
 - Preflight `fallback`: one more `general-purpose` Agent with the same prompt, labelled `general (fallback: <reason>)`.
 
 If the dispatch itself returns `fallback` (a timeout, an empty review), dispatch that Agent then. It is the one reviewer allowed outside the single batch. Phase 3 reads `$RUN/second-opinion.out.md` as `general@<model>`. If the skill is not installed, skip this step.
+
+The cross-vendor reviewer is never dropped silently. The Coverage table always has its row: `completed`, `fallback (<reason>)`, or `skipped (factory-second-opinion not installed)`. When preflight's JSON has `stale`, run the review on the pin anyway, mark the row `completed, pin stale: <stale>`, and list the stale pin under the verdict as a failure to fix (`check-models.mjs --online`, then update `models.json`).

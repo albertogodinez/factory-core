@@ -3,7 +3,8 @@
  * Run a review prompt on the other vendor's CLI: Codex when called from Claude
  * Code, Claude when called from Codex. Read-only on both sides.
  *
- *   node dispatch.mjs --preflight [--to codex|claude] [--model <id>]   which reviewer would run, or why it cannot
+ *   node dispatch.mjs --preflight [--to codex|claude] [--model <id>]   which reviewer would run, or why it cannot;
+ *     "stale" carries check-models' STALE line when a newer model of the pin's family exists
  *   node dispatch.mjs --prompt <file> --out <file> [--cd <dir>] [--to codex|claude] [--model <id>]
  *
  * --model runs a model other than the pin in references/models.json, for a request
@@ -86,7 +87,16 @@ const requested = override ?? pin.model;
 const overrideNote = override && override !== pin.model ? { pinned: pin.model } : {};
 const notReady = ready(target);
 if (notReady) emit(2, { status: 'fallback', reason: notReady, harness });
-if (process.argv.includes('--preflight')) emit(0, { status: 'ready', harness, reviewer: target, model: requested, ...overrideNote });
+// The offline check-models (milliseconds) says whether the pin is still the newest of its family, so the review round
+// can name a stale pin instead of running an old model unnoticed.
+function stalePin(cli) {
+  const r = spawnSync(process.execPath, [path.join(here, 'check-models.mjs')], { encoding: 'utf8', timeout: 10000 });
+  return (r.stdout || '').split('\n').find((l) => l.startsWith(`check-models: STALE   ${cli}:`))?.replace(/^check-models: STALE\s+/, '');
+}
+if (process.argv.includes('--preflight')) {
+  const stale = override ? undefined : stalePin(target);
+  emit(0, { status: 'ready', harness, reviewer: target, model: requested, ...overrideNote, ...(stale ? { stale } : {}) });
+}
 
 const promptFile = arg('--prompt');
 const outFile = arg('--out');
