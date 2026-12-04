@@ -23,6 +23,9 @@
 // Canary pin: with --pr, a package.json line the PR adds with a `-canary.` version fails unless the PR is a
 // draft and the body has a `Blocked on <source PR>` line.
 //
+// Stack link: with --pr, a PR whose base is not the trunk fails when it is in no gh stack, unless the body names its
+// base PR and has a line "No stack link: <reason>" (GitHub stacks are linear: a parent's second child can't join).
+//
 // Template checklist: with --pr (or --template <file>), each checkbox item in the body must be one of the repo's
 // `.github/pull_request_template.md` items as written. A template item with text added after it fails; an item the
 // template doesn't have warns. Skipped when the repo has no template.
@@ -89,12 +92,12 @@ function readPr(rawArgv) {
   }
   const number = argv[pr + 1];
   if (!/^\d+$/.test(number ?? '')) usage('--pr needs a number');
-  const args = ['pr', 'view', number, '--json', 'body,headRefOid,isDraft'];
+  const args = ['pr', 'view', number, '--json', 'body,headRefOid,isDraft,baseRefName'];
   const repo = flag(argv, '--repo');
   if (repo) args.push('--repo', repo);
   try {
-    const { body, headRefOid, isDraft } = JSON.parse(execFileSync('gh', args, { encoding: 'utf8' }));
-    return { body, head: headRefOid, isDraft, number, repo };
+    const { body, headRefOid, isDraft, baseRefName } = JSON.parse(execFileSync('gh', args, { encoding: 'utf8' }));
+    return { body, head: headRefOid, isDraft, number, repo, base: baseRefName };
   } catch (error) {
     console.error(`check-pr-body: gh pr view failed: ${error.message}`);
     process.exit(2);
@@ -358,6 +361,26 @@ export function canaryFindings(body, { patches = '', isDraft } = {}) {
   return out;
 }
 
+const NO_STACK_LINK = /^\s*(?:[-*]\s*)?\**no stack link\**:\s*\S/im;
+
+// A base branch other than the trunk is not a stack until gh stack link joins them. GitHub stacks are linear, so a second
+// child of one parent can't join: the body then names its base PR and says why on a "No stack link:" line.
+export function stackFindings(body, { base, trunk, stack, basePr } = {}) {
+  if (!base || !trunk || base === trunk || stack !== null) return [];
+  if (NO_STACK_LINK.test(body) && (!basePr || new RegExp(`#${basePr}\\b`).test(body))) return [];
+  return [`the PR is based on ${base}${basePr ? ` (#${basePr})` : ''}, not ${trunk}, but is in no stack: run gh stack link --base ${trunk} <bottom> … <this PR> (factory-pr-create §4). When it can't join (GitHub stacks are linear, so a parent's second child can't), name the base PR${basePr ? ` #${basePr}` : ''} in the body and add a line "No stack link: <reason>"`];
+}
+
+// The PR's stack from GraphQL (null when it is in none), the trunk, and the PR whose head is the base branch.
+function stackContext(slug, number, base) {
+  const [owner, name] = slug.split('/');
+  const query = `{ repository(owner:"${owner}",name:"${name}"){ pullRequest(number:${number}){ stack { number } } } }`;
+  const stack = JSON.parse(execFileSync('gh', ['api', 'graphql', '-f', `query=${query}`, '-q', '.data.repository.pullRequest.stack'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() || 'null');
+  const trunk = execFileSync('gh', ['api', `repos/${slug}`, '-q', '.default_branch'], { encoding: 'utf8' }).trim();
+  const basePr = Number(execFileSync('gh', ['pr', 'list', '--repo', slug, '--head', base, '--state', 'all', '--json', 'number', '-q', '.[0].number'], { encoding: 'utf8' }).trim()) || undefined;
+  return { stack, trunk, basePr };
+}
+
 export function findings(body, { visual = false } = {}) {
   const hasUpload = UPLOADED.test(body);
   const out = [];
@@ -392,7 +415,7 @@ export function findings(body, { visual = false } = {}) {
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const argv = process.argv.slice(2);
-  const { body, head, isDraft, number, repo } = readPr(argv);
+  const { body, head, isDraft, number, repo, base } = readPr(argv);
   const uiPaths = flag(argv, '--ui-paths');
   const isUi = uiPaths ? globToTest(uiPaths.split(',').map((glob) => glob.trim()).filter(Boolean)) : DEFAULT_UI;
   let slug = repo;
@@ -421,6 +444,13 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
       problems.push(...canaryFindings(body, { patches: packagePatches(slug, number), isDraft }));
     } catch (error) {
       console.error(`! could not read the PR's package.json changes, so the canary-pin check did not run (${String(error.message).split('\n')[0]})`);
+    }
+    if (base) {
+      try {
+        problems.push(...stackFindings(body, { base, ...stackContext(slug, number, base) }));
+      } catch (error) {
+        console.error(`! could not read the PR's stack, so the stack-link check did not run (${String(error.message).split('\n')[0]}). On a host without stacks, say so on a "No stack link: <reason>" line`);
+      }
     }
   }
   const templateFile = flag(argv, '--template');

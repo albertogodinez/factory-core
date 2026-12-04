@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findings, recordingWarnings, recordedShas, verificationFindings, verifiedShas, canaryFindings, impliedVisual, checklistFindings, noiseWarnings, scopeClaimWarnings, numberingWarnings, shapeWarnings, wordCount, evidenceWarnings } from './check-pr-body.mjs';
+import { findings, recordingWarnings, recordedShas, verificationFindings, verifiedShas, canaryFindings, impliedVisual, checklistFindings, noiseWarnings, scopeClaimWarnings, numberingWarnings, shapeWarnings, wordCount, evidenceWarnings, stackFindings } from './check-pr-body.mjs';
 
 const VIDEO = 'Demo:\nhttps://github.com/user-attachments/assets/e78b568f-1fd9-436d-8807-bbfcbba2e2b3\n';
 const IMAGE = '**Header alignment**\n\n![after, Acme](https://github.com/user-attachments/assets/0d1c2b3a-0000-4000-8000-000000000000)\n';
@@ -283,4 +283,18 @@ test('a Before/After section with evidence but no Prompt or Route line warns', (
 test('a Prompt or Route line clears the Before/After warning', () => {
   const body = 'Route: /trips/new\n\n## Before (main)\n\n' + IMAGE + '\n## After (this PR)\n\n' + IMAGE;
   assert.deepEqual(evidenceWarnings(body), []);
+});
+
+test('a PR based on another PR with no stack fails; a stacked or trunk-based one passes', () => {
+  assert.equal(stackFindings('Stacked on #41.\n', { base: 'feat/parent', trunk: 'main', stack: null, basePr: 41 }).length, 1);
+  assert.deepEqual(stackFindings('', { base: 'feat/parent', trunk: 'main', stack: { number: 7 } }), []);
+  assert.deepEqual(stackFindings('', { base: 'main', trunk: 'main', stack: null }), []);
+  assert.deepEqual(stackFindings('', { base: 'feat/parent', trunk: 'main' }), [], 'an unread stack is not a finding');
+});
+
+test('a body that names its base PR and why it has no stack link passes', () => {
+  const body = 'Stacked on #41.\nNo stack link: #41 already has a child in its stack, and GitHub stacks are linear.\n';
+  assert.deepEqual(stackFindings(body, { base: 'feat/parent', trunk: 'main', stack: null, basePr: 41 }), []);
+  assert.equal(stackFindings(body.replace(/#41/g, '#40'), { base: 'feat/parent', trunk: 'main', stack: null, basePr: 41 }).length, 1, 'naming another PR does not count');
+  assert.equal(stackFindings('Stacked on #41.\n', { base: 'feat/parent', trunk: 'main', stack: null, basePr: 41 }).length, 1, 'naming the base without a reason does not count');
 });

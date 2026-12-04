@@ -160,7 +160,7 @@ gh stack link --base <trunk> <bottom-pr> <middle-pr> <top-pr>
 gh stack link <stack-no> <new-pr>
 ```
 
-`gh stack` is GitHub's stack extension and exists only on hosts that support stacks. Where the host has none (a self-hosted GitHub without stacks), chain the PRs by base branch and say so in the body.
+`gh stack` is GitHub's stack extension and exists only on hosts that support stacks. Where the host has none (a self-hosted GitHub without stacks), chain the PRs by base branch and say so in the body. `check-pr-body.mjs --pr` fails an unstacked PR on another PR's branch.
 
 Check whether a stack already exists before linking, and verify afterwards, with one query:
 
