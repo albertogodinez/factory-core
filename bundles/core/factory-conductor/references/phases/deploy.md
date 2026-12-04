@@ -8,6 +8,8 @@ Open the pull request. Read the state file first: `ticket`, `branch`, `head_sha`
 4. Move the ticket with the tracker adapter, if the project has one and `ticket` is set.
 5. Refresh the branch's stack claim with `--base` and `--pr` (`factory-stacked-pr`'s `stack.mjs claim`). On a stacked PR, record `stack.mjs peers` in the notes: who owns the parent.
 
+A ticket that changes what renders also follows `references/visual-fix.md` in the factory-conductor skill: measure the base first.
+
 Handoff: `pr`, `base` (the branch the PR targets: trunk, or the parent's branch when stacked), `ci: pending`, and `head_sha` when this run added a commit to the branch (a map entry sourced there). Include the confirmed PR URL and whether it is a draft in the notes summary.
 
 Read `_exit.md` in this directory and follow it.
