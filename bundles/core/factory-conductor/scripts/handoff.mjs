@@ -2,6 +2,7 @@
 // on, so it carries its evidence: every check it was given, and for work, the running app.
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
 
 const SKIPPED = /^skipped: [^:]+: \S/;
 
@@ -20,3 +21,29 @@ export function passBlocker(state, phase, notes, run) {
   }
   return null;
 }
+
+// Is commit a contained in b, in the ticket's worktree? null when the worktree isn't a git repo.
+export function isAncestor(worktree, a, b) {
+  const git = (...args) => spawnSync('git', ['-C', worktree, ...args], { encoding: 'utf8' }).status;
+  if (git('rev-parse', '--git-dir') !== 0) return null;
+  return git('merge-base', '--is-ancestor', a, b) === 0;
+}
+
+const reviewedEnd = (range) => range?.split(/\.{2,3}/).at(-1) || null;
+
+// Review credit comes only from a review run, and covers only commits the head still contains.
+export function reviewBlocker(state, phase, notes) {
+  const range = notes.handoff?.reviewed_range;
+  if (range === undefined) return null;
+  if (phase !== 'review') return `only a review run hands over reviewed_range, not ${phase}`;
+  const head = notes.handoff.head_sha ?? state.head_sha;
+  if (head && isAncestor(state.worktree, reviewedEnd(range), head) === false) {
+    return `reviewed_range ${range} ends outside head_sha ${head}: review the commits head_sha holds`;
+  }
+  return null;
+}
+
+// After a handoff moves head_sha: a reviewed end the new head no longer contains (a force-push,
+// a rebase) reviewed other code, so it no longer counts.
+export const reviewStale = (state) => Boolean(state.reviewed_range && state.head_sha
+  && isAncestor(state.worktree, reviewedEnd(state.reviewed_range), state.head_sha) === false);

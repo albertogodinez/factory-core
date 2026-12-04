@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { init, load, start, end, launch, main } from './state.mjs';
+import { git, makeRepo } from '../../../../tests/fixtures/make.mjs';
+import { init, load, set, start, end, kill, launch, main } from './state.mjs';
 
 // An established ticket (no structured intake) whose phases can start directly.
 const fixture = () => {
@@ -54,5 +55,31 @@ test('a work pass names its live artifact or the step it skipped and why', () =>
     assert.equal(end(f.file, 'work', { ...notes, live: 'skipped: 4: merge of the parent only, no behaviour change' }).outcome, 'pass');
     launch(f.file, 'work', { env: f.env });
     assert.equal(end(f.file, 'work', { phase: 'work', outcome: 'blocked', question: 'Which copy?' }).outcome, 'blocked');
+  } finally { f.dispose(); }
+});
+
+test('only a review run grants reviewed_range, and only for commits head_sha contains', () => {
+  const f = fixture(); try {
+    makeRepo(f.worktree);
+    const first = git(f.worktree, 'rev-parse', 'HEAD');
+    git(f.worktree, 'commit', '-q', '--allow-empty', '-m', 'second');
+    const second = git(f.worktree, 'rev-parse', 'HEAD');
+    set(f.file, ['automation.review=true', `head_sha=${second}`]);
+    start(f.file, 'work');
+    assert.throws(() => end(f.file, 'work', { phase: 'work', outcome: 'fail', handoff: { reviewed_range: `${first}..${second}` } }),
+      /only a review run hands over reviewed_range, not work/);
+    kill(f.file, 'work', 'test');
+    start(f.file, 'review');
+    git(f.worktree, 'checkout', '-q', '-b', 'rewritten', first);
+    git(f.worktree, 'commit', '-q', '--allow-empty', '-m', 'force-pushed');
+    const rewritten = git(f.worktree, 'rev-parse', 'HEAD');
+    assert.throws(() => end(f.file, 'review', { phase: 'review', outcome: 'pass', handoff: { reviewed_range: `${first}..${rewritten}`, head_sha: second } }),
+      /ends outside head_sha/);
+    end(f.file, 'review', { phase: 'review', outcome: 'pass', handoff: { reviewed_range: `${first}..${second}` } });
+    assert.equal(load(f.file).reviewed_range, `${first}..${second}`);
+    start(f.file, 'work');
+    const out = end(f.file, 'work', { phase: 'work', outcome: 'fail', handoff: { head_sha: rewritten } });
+    assert.match(out.reviewed_range, /reset/);
+    assert.equal(load(f.file).reviewed_range, null);
   } finally { f.dispose(); }
 });

@@ -41,7 +41,7 @@ import { launchFor, afterLaunch, closeSession, liveTags, pickLauncher, pickAgent
 import { contextBudget, measure, readSessionReceipt } from './usage.mjs';
 import { intakeBlocker, scopeRevision, workBlocker } from './intake.mjs';
 import { compareReceipt, sessionOptions } from './session.mjs';
-import { passBlocker } from './handoff.mjs';
+import { passBlocker, reviewBlocker, reviewStale } from './handoff.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SKILL = dirname(HERE);
@@ -383,6 +383,8 @@ function recordEnd(file, state, phase, notes, at, { env = {}, n } = {}) {
   if (!run) fail(`no open ${phase} run to end`);
   const unproven = passBlocker(state, phase, notes, run);
   if (unproven) fail(`pass refused: ${unproven}`);
+  const forged = reviewBlocker(state, phase, notes);
+  if (forged) fail(`handoff refused: ${forged}`);
   if (phase === 'intake' && notes.outcome === 'pass' && Object.hasOwn(state, 'intake')) {
     const next = { ...state, ...notes.handoff };
     const blocker = intakeBlocker(next, 'completion');
@@ -402,10 +404,12 @@ function recordEnd(file, state, phase, notes, at, { env = {}, n } = {}) {
   const { findings, ...rest } = notes.handoff || {};
   Object.assign(state, rest);
   if (findings) state.findings = mergeFindings(state.findings, findings);
+  const unreviewed = reviewStale(state);
+  if (unreviewed) state.reviewed_range = null;
   state.phase = null;
   state.blocked = notes.outcome === 'blocked' ? { phase, question: notes.question } : null;
   save(file, state);
-  return { phase, n: run.n, outcome: notes.outcome, notes: notesFile, status: status(state) };
+  return { phase, n: run.n, outcome: notes.outcome, notes: notesFile, ...(unreviewed && { reviewed_range: 'reset: head_sha no longer contains it' }), status: status(state) };
 }
 
 export function kill(file, phase, why, at) {
