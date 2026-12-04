@@ -75,7 +75,10 @@ function validResource(x) {
   return false;
 }
 function load(stateRoot, id) {
-  const p = runPaths(stateRoot, id), m = read(p.manifest);
+  const p = runPaths(stateRoot, id);
+  // A run lives in the state dir of the worktree that began it; the main checkout resolves another one.
+  if (!existsSync(p.manifest)) throw new Error(`no run ${id} in ${statePath(stateRoot)}: run this from the worktree that began it, or pass --cwd <that worktree>`);
+  const m = read(p.manifest);
   if (m.version !== 1 || m.id !== id || !Array.isArray(m.artifacts) || !Array.isArray(m.resources)
     || !['active', 'complete', 'failed'].includes(m.status) || typeof m.pinned !== 'boolean'
     || !Number.isFinite(m.createdAt) || !Number.isFinite(m.heartbeatAt)

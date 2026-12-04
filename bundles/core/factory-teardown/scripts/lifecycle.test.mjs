@@ -198,3 +198,12 @@ test('a live owner with a day-old heartbeat is reported without stopping or dele
     assert.ok(existsSync(raw)); assert.equal(JSON.parse(readFileSync(r.manifest)).status, 'active');
   } finally { f.dispose(); }
 });
+
+test('a run looked up in another worktree\'s state dir names that dir and where to run from', async () => {
+  const f = fixture(); try {
+    const r = await run(f);
+    const other = { stateRoot: join(f.root, 'main-checkout-state') };
+    await assert.rejects(teardown({ ...other, run: r.id }), (e) => e.message.includes(`no run ${r.id} in`)
+      && e.message.includes('main-checkout-state') && /from the worktree that began it/.test(e.message));
+  } finally { f.dispose(); }
+});
