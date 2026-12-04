@@ -139,18 +139,16 @@ git worktree add <worktree-dir>/<type>/<name> -b <type>/<TICKET>-<name> origin/<
 # a local-only install: the status hook prints `factory link --to <worktree>` at the next prompt; run it before using skills there
 gh pr create --base <parent-branch> --head <type>/<name>
 
-# after the parent merges (squash case)
-git fetch origin
-git rebase --onto origin/<trunk> <old-parent-head>
+# after the parent merges (squash case): the merge-tree recipe in "After the parent moves", then
 gh pr edit <N> --base <trunk>
-git push --force-with-lease origin <type>/<name>
+git push origin <type>/<name>
 ```
 
 > **Branch names should carry the ticket key** when the work has a ticket: `<type>/<TICKET>-<name>`.
 > Tracker integrations often link off the **branch name**, not the PR title or commit messages. Renaming the branch
 > of an open PR can close it; leave a pushed branch alone and link the ticket another way.
 
-**De-risk the rebase first — it is free.** Replay the commits onto trunk in a throwaway worktree and run
+**De-risk a rebase the user approved — it is free.** Replay the commits onto trunk in a throwaway worktree and run
 the suite there before touching the real branch:
 
 ```bash
@@ -196,14 +194,16 @@ The **stack ledger** makes that line checkable. `scripts/stack.mjs` keeps one cl
 
 ```bash
 S() { node .agents/skills/factory-stacked-pr/scripts/stack.mjs "$@"; }   # a function: zsh doesn't word-split a variable
-S claim --branch <mine> --owner <tag> --base <parent> --pr <N>   # when the branch is cut; again to refresh
+S claim --branch <mine> --owner <tag> --base <parent> --pr <N> --worktree "$(git rev-parse --show-toplevel)"   # when the branch is cut; again to refresh
 S peers --branch <mine>                 # the parent's owner and every child based on mine
-S guard --branch <b> --owner <tag>      # before a commit or push: exit 1 when someone else owns it
+S guard --branch <b> --owner <tag> [--rewrite]   # before a commit or push: exit 1 when someone else owns it
 S event --branch <mine> --owner <tag> pushed --head <sha>    # after a push; merging --method squash before landing
 S since --branch <parent> --seen <sha>  # what the parent did since the head you last merged
 ```
 
 The owner tag is whatever finds the session again: a conductor's slug, or `hc:<terminal>`. A refused claim means another session owns the branch: ask the user before `--takeover --why`. Git refs, not the log, say whether the parent moved; the log says who moved it and what's coming.
+
+**A pushed branch changes by merge**: trunk or the parent merged in, the base moved with `gh pr edit --base`. A rebase, amend or force-push is the user's to approve (or run), and never while another PR stacks on the branch: read `gh pr list --base <branch>` (another author's PR isn't in the ledger) and `S peers` first. In Claude Code, `scripts/guard-push.mjs` runs `guard` on every `git push` from the push's worktree, `--rewrite` on a force-push, and refuses what the ledger forbids.
 
 ## Shared checkout: stage what you mean
 

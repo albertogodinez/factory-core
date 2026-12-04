@@ -71,6 +71,21 @@ test('guard stops a second writer and lets the owner, a merged branch and a stal
   } finally { dispose(); }
 });
 
+test('guard --rewrite refuses while a live branch stacks on it; --worktree stands in for the owner', () => {
+  const { d, dispose } = ledger(); try {
+    claim(d, { branch: 'p', owner: 'one', worktree: '/w/p', at: T0 });
+    assert.equal(guard(d, { branch: 'p', owner: 'one', rewrite: true, at: T0 }).ok, true, 'no children: a rewrite passes');
+    claim(d, { branch: 'c', owner: 'other-author', base: 'p', at: T0 });
+    const no = guard(d, { branch: 'p', owner: 'one', rewrite: true, at: T1 });
+    assert.equal(no.ok, false);
+    assert.deepEqual(no.children, ['c']);
+    assert.equal(guard(d, { branch: 'p', owner: 'one', at: T1 }).ok, true, 'a plain push still passes');
+    assert.equal(guard(d, { branch: 'p', worktree: '/w/p', at: T1 }).ok, true);
+    assert.equal(guard(d, { branch: 'p', worktree: '/w/elsewhere', at: T1 }).ok, false, 'another worktree is another writer');
+    assert.equal(guard(d, { branch: 'p', owner: 'one', rewrite: true, at: LATE }).ok, true, 'a stale child no longer blocks');
+  } finally { dispose(); }
+});
+
 test('the CLI exits 1 on a refused guard and 2 on a bad command', () => {
   const { d, dispose } = ledger(); try {
     const cli = (...a) => spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'stack.mjs'), ...a, '--dir', d], { encoding: 'utf8' });

@@ -9,7 +9,8 @@
 //   peers   --branch <b>              (the parent's claim and every claim based on <b>)
 //   event   --branch <b> --owner <tag> <pushed|merging|merged|released> [--head sha] [--method m] [--commit sha]
 //   since   --branch <base> [--seen sha]   (events on <base> after the one whose head is <seen>)
-//   guard   --branch <b> --owner <tag>     (exit 1 when another live session owns <b>)
+//   guard   --branch <b> --owner <tag>|--worktree <p> [--rewrite]
+//           (exit 1 when another live session owns <b>, or with --rewrite while a live branch stacks on it)
 //
 // The ledger is <dirname(stateRoot)>/stack, beside decisions/ and dev-slots/, so every worktree of a
 // repo shares it. --dir or FACTORY_STACK_DIR overrides that. Prints JSON.
@@ -124,13 +125,19 @@ export function since(dir, branch, seen) {
 }
 
 // Run before a commit or push to a branch: is it yours? Unclaimed, released and stale claims pass with a note.
-export function guard(dir, { branch, owner, at = now() }) {
-  if (!branch || !owner) fail('guard needs --branch and --owner');
+// --worktree stands in for --owner (a hook knows where it runs, not who): a claim made from another worktree
+// is another writer. --rewrite (a force-push, rebase or amend of a pushed branch) is refused while a live
+// branch stacks on this one: rewriting strands it.
+const same = (a, b) => { try { return realpathSync(a) === realpathSync(b); } catch { return resolve(a) === resolve(b); } };
+export function guard(dir, { branch, owner, worktree, rewrite = false, at = now() }) {
+  if (!branch || !(owner || worktree)) fail('guard needs --branch and --owner (or --worktree)');
+  const children = rewrite && existsSync(join(dir, 'branches')) ? peers(dir, branch, at).children.filter((c) => !c.stale).map((c) => c.branch) : [];
+  if (children.length) return { ok: false, children, note: `${children.join(', ')} ${children.length > 1 ? 'are' : 'is'} stacked on ${branch}: a rewrite strands ${children.length > 1 ? 'them' : 'it'}. Merge instead; a rewrite is the user's to run` };
   const c = who(dir, branch, at);
   if (!c || c.released) return { ok: true, note: `${branch} is unclaimed: claim it before you write it` };
-  if (c.owner === owner) return { ok: true };
+  if (owner ? c.owner === owner : !c.worktree || same(c.worktree, worktree)) return { ok: true };
   if (c.stale) return { ok: true, note: `${branch} has a stale claim by ${c.owner}: ask the user before a --takeover` };
-  return { ok: false, owner: c.owner, state: c.state ?? null, note: `${branch} belongs to ${c.owner}: read and report, don't write it` };
+  return { ok: false, owner: c.owner, state: c.state ?? null, note: `${branch} belongs to ${c.owner}${c.worktree ? ` in ${c.worktree}` : ''}: read and report, don't write it` };
 }
 
 function args(argv) {
@@ -153,7 +160,7 @@ export function main(argv, env = process.env) {
     case 'peers': return existsSync(join(dir, 'branches')) ? peers(dir, o.branch) : { branch: o.branch, owner: null, base: null, parent: null, children: [] };
     case 'event': return event(dir, { branch: o.branch, owner: o.owner, kind: o._[0], head: o.head, method: o.method, commit: o.commit });
     case 'since': return since(dir, o.branch, o.seen);
-    case 'guard': { const g = guard(dir, { branch: o.branch, owner: o.owner }); if (!g.ok) process.exitCode = 1; return g; }
+    case 'guard': { const g = guard(dir, { branch: o.branch, owner: o.owner, worktree: o.worktree, rewrite: !!o.rewrite }); if (!g.ok) process.exitCode = 1; return g; }
     default: fail(`unknown command "${cmd ?? ''}"; see the header of stack.mjs`);
   }
 }
