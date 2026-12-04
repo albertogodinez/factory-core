@@ -46,6 +46,12 @@ High-level approach.
 
 <!-- A CSS-only or layout fix: write "measured on every brand: <edge or size> within <n>px", not "unit tests cover the change". jsdom has no layout, so a test pinning a class or reading a stylesheet as text adds no value; reviewers reject it. -->
 
+## Decisions to settle
+Each decision the source leaves open. Status is `open`, `confirmed: <who, where>`, or `unconfirmed: <who confirms>` (the user chose to ship on the assumption). `intake-check` holds filing and work while any row is `open`. Write "None" when there are none.
+
+| Decision | Spec says | Assumption | Who confirms | If wrong | Status |
+|---|---|---|---|---|---|
+
 ## Manual Test Plan
 
 How a human reaches this feature and exercises it. **Fill this in before the plan is marked `active`**: skipping it forces validation agents to guess where to start and what to click, and they will guess wrong.

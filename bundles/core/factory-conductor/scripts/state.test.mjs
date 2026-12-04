@@ -430,6 +430,19 @@ test('intake holds filing for existing work and filing prerequisites', () => {
   } finally { f.dispose(); }
 });
 
+test('an open row in the plan\'s decisions table holds filing until it is settled or marked unconfirmed', () => {
+  const f = fixture({ legacy: false }); try {
+    const plan = join(f.worktree, 'plan.md');
+    const table = (status) => `# feat\n\n## Decisions to settle\n\n| Decision | Spec says | Assumption | Who confirms | If wrong | Status |\n|---|---|---|---|---|---|\n| Position base | 1-based | All days is 1 | Analytics owner | Shift by one | ${status} |\n\n## Manual Test Plan\n`;
+    writeFileSync(plan, table('open'));
+    set(f.file, [`plan=${plan}`]);
+    approve(f.file, f.root, proposal({ disposition: 'file' }));
+    assert.throws(() => main(['intake-check', '--state', f.file, 'filing']), /Open decision in the plan: Position base/);
+    writeFileSync(plan, table('unconfirmed: Analytics owner'));
+    assert.equal(main(['intake-check', '--state', f.file, 'filing']).action, 'reuse');
+  } finally { f.dispose(); }
+});
+
 function testLauncher(f, spec) {
   const path = join(f.worktree, '.agents', 'skills', 'fake-launcher');
   mkdirSync(path, { recursive: true });

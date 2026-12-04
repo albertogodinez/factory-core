@@ -1,7 +1,7 @@
 // The scope revision describes what the user approved. A prerequisite can become ready
 // without changing its owner, evidence, or place in the approved scope.
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export function scopeRevision({ intake, plan, ticket }) {
@@ -26,6 +26,22 @@ function scopeApproved(state, revision) {
   return decision?.[2] === 'approve-scope';
 }
 
+// The first row of the plan's "Decisions to settle" table still marked open, as its decision text.
+export function openDecision(state) {
+  const file = state.plan && resolve(state.worktree, state.plan);
+  if (!file || !existsSync(file)) return null;
+  const lines = readFileSync(file, 'utf8').split(/\r?\n/);
+  const start = lines.findIndex((l) => /^##\s+Decisions to settle\s*$/i.test(l));
+  if (start < 0) return null;
+  for (const line of lines.slice(start + 1)) {
+    if (/^#{1,2}\s/.test(line)) break;
+    const cells = line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+    if (!line.trim().startsWith('|') || cells.length < 2 || /^:?-+:?$/.test(cells[0])) continue;
+    if (/^open\b/i.test(cells.at(-1).replace(/`/g, ''))) return cells[0];
+  }
+  return null;
+}
+
 export function intakeBlocker(state, gate) {
   const proposal = state.intake;
   if (!proposal) return 'Record the intake proposal before approving scope';
@@ -36,6 +52,8 @@ export function intakeBlocker(state, gate) {
   }
   if (!scopeApproved(state, scopeRevision(state))) return 'Approve this intake scope revision in the decision log';
   if (routed) return null;
+  const decision = openDecision(state);
+  if (decision) return `Open decision in the plan: ${decision} (settle it with who confirms, or mark it unconfirmed)`;
   const dependency = proposal.dependencies.find((d) => d.status === 'pending' && (gate === 'work' || d.gate === 'filing'));
   if (dependency) return `Pending prerequisite: ${dependency.item} (owner: ${dependency.owner})`;
   if ((gate === 'work' || proposal.disposition === 'reuse') && proposal.disposition !== 'untracked' && !state.ticket) {

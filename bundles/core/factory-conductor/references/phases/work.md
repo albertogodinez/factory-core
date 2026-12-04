@@ -2,6 +2,8 @@
 
 Build the approved slice in the ticket's worktree and prove it works. Read `intake`, `plan`, `worktree`, `branch`, `test_cmd`, `feature_entry`, and open `findings` from the state file. Use the plan for implementation detail and the intake record for the approved slice and exclusions.
 
+A decision the plan leaves open, or one you find, ends the run `blocked` with it as the question. Never ship a placeholder for it.
+
 A `Task:` in your prompt narrows the run, such as fixing named findings. Then do only that, and keep the diff to it.
 
 Finding `stack-resync` means the parent branch moved: merge `origin/<base>` into this branch with a merge commit, as `factory-stacked-pr` "After the parent moves" says. Resolve the conflicts, run `test_cmd`, push, and mark the finding fixed.
