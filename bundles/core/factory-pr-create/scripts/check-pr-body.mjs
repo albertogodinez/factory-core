@@ -4,7 +4,9 @@
 //
 //   node check-pr-body.mjs <body.md>
 //   node check-pr-body.mjs --pr <N> [--repo <owner/repo>]   # reads the live body with gh
-//   add --visual for a style or layout change: the body must also carry an image, not only a video.
+//   add --visual for a style or layout change: the body must also carry an image, not only a video, and show Before and
+//   After each in its own image with alt text, under a Before/After heading or table header cell (a stitched composite
+//   fails; a build-compare-grid image whose alt names its Before/After grid counts).
 //   With --pr it turns on by itself when the PR changes a UI file (src/** minus tests and stories, or a docs
 //   .mdx page) unless the body has a line "No visual change: <reason>".
 //
@@ -361,7 +363,53 @@ export function canaryFindings(body, { patches = '', isDraft } = {}) {
   return out;
 }
 
-const NO_STACK_LINK = /^\s*(?:[-*]\s*)?\**no stack link\**:\s*\S/im;
+const IMAGE_TAG = /!\[([^\]]*)\]\(https?:\/\/[^)\s]*\)|<img\b[^>]*>/gi;
+const STITCHED = /\b(?:side[- ]by[- ]side|stitched|composite|montage)\b/i;
+const STATE_CELL = (state) => new RegExp(`^\\**\\s*${state}\\b`, 'i');
+const altOf = (tag) => tag.startsWith('!') ? /^!\[([^\]]*)\]/.exec(tag)[1] : (/\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag)?.slice(1).find((x) => x !== undefined) ?? '');
+const cells = (row) => row.trim().replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim());
+
+// A reviewer has to tell which screenshot is which state: each state in its own image, under its own heading or header
+// cell, with alt text. A stitched composite with unlabelled panels doesn't say; a build-compare-grid image labels its columns.
+export function visualFindings(body) {
+  const out = [];
+  const lines = body.split('\n');
+  const shown = { before: false, after: false };
+  let state = null;
+  let fenced = false;
+  lines.forEach((line, index) => {
+    if (/^\s*```/.test(line)) fenced = !fenced;
+    if (fenced) return;
+    const where = `line ${index + 1}: ${line.trim().slice(0, 100)}`;
+    if (BEFORE_AFTER_HEADING.test(line)) state = /before/i.test(line.replace(/^[\s#*]+/, '').slice(0, 6)) ? 'before' : 'after';
+    else if (/^#{1,6}\s/.test(line)) state = null;
+    for (const [tag] of line.matchAll(IMAGE_TAG)) {
+      const alt = altOf(tag).trim();
+      if (!alt) out.push(`image has no alt text; name its state and surface, e.g. ![after, Brand A header](…). ${where}`);
+      if (STITCHED.test(alt)) out.push(`image is a stitched composite ("${STITCHED.exec(alt)[0]}"): a reviewer can't tell which panel is which. Attach each state as its own image under its Before/After heading or header cell. ${where}`);
+      if (/\bbefore\b/i.test(alt) && /\bafter\b/i.test(alt) && /\bgrid\b/i.test(alt)) shown.before = shown.after = true;
+      if (state && !line.trim().startsWith('|')) shown[state] = true;
+    }
+  });
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].trim().startsWith('|') || (i > 0 && lines[i - 1].trim().startsWith('|'))) continue;
+    const header = cells(lines[i]);
+    header.forEach((cell) => {
+      if (/\bbefore\b/i.test(cell) && /\bafter\b/i.test(cell)) out.push(`table header cell "${cell}" names both states; give Before and After a header cell each, one image per cell. line ${i + 1}`);
+    });
+    const before = header.findIndex((cell) => STATE_CELL('before').test(cell) && !/\bafter\b/i.test(cell));
+    const after = header.findIndex((cell) => STATE_CELL('after').test(cell) && !/\bbefore\b/i.test(cell));
+    for (let j = i + 1; j < lines.length && lines[j].trim().startsWith('|'); j++) {
+      const row = cells(lines[j]);
+      if (before !== -1 && IMAGE.test(row[before] ?? '')) shown.before = true;
+      if (after !== -1 && IMAGE.test(row[after] ?? '')) shown.after = true;
+    }
+  }
+  if (IMAGE.test(body) && !(shown.before && shown.after)) out.push(`visual change but no labelled before/after pair${shown.before || shown.after ? ` (only ${shown.before ? 'Before' : 'After'} has an image)` : ''}: put each state's image under a "Before (main)" and an "After (this PR)" heading, or in a table with a Before and an After header cell`);
+  return out;
+}
+
+const NO_STACK_LINK =/^\s*(?:[-*]\s*)?\**no stack link\**:\s*\S/im;
 
 // A base branch other than the trunk is not a stack until gh stack link joins them. GitHub stacks are linear, so a second
 // child of one parent can't join: the body then names its base PR and says why on a "No stack link:" line.
@@ -387,6 +435,7 @@ export function findings(body, { visual = false } = {}) {
   if (visual && !IMAGE.test(body)) {
     out.push('visual change but the body has no image: attach before/after screenshots on every brand (a video alone does not count)');
   }
+  if (visual) out.push(...visualFindings(body));
   const lines = body.split('\n');
   lines.forEach((line, index) => {
     if (!IMAGE.test(line) || line.trim().startsWith('|')) return;

@@ -9,8 +9,33 @@ test('a video alone fails --visual', () => {
   assert.equal(findings(VIDEO, { visual: true }).length, 1);
 });
 
-test('an image passes --visual', () => {
-  assert.deepEqual(findings(VIDEO + IMAGE, { visual: true }), []);
+const SHOT = (alt) => `![${alt}](https://github.com/user-attachments/assets/0d1c2b3a-0000-4000-8000-000000000000)`;
+const PAIR = `**Before (main)**\n\n${SHOT('before, Acme header')}\n\n**After (this PR)**\n\n${SHOT('after, Acme header')}\n`;
+
+test('a Before and an After image pass --visual', () => {
+  assert.deepEqual(findings(VIDEO + PAIR, { visual: true }), []);
+});
+
+test('--visual fails an image with no Before/After pair, or a pair with only one image', () => {
+  assert.equal(findings(VIDEO + IMAGE, { visual: true }).length, 1);
+  assert.equal(findings(`**Before (main)**\n\nnot captured\n\n**After (this PR)**\n\n${SHOT('after')}\n`, { visual: true }).length, 1);
+});
+
+test('a table passes --visual only with a Before and an After header cell, each with an image', () => {
+  const table = (head, a, b) => `| Surface | ${head} |\n| --- | --- | --- |\n| Wide | ${a} | ${b} |\n`;
+  assert.deepEqual(findings(table('Before (main) | After (this PR)', SHOT('before, wide'), SHOT('after, wide')), { visual: true }), []);
+  assert.equal(findings(table('Before / After | Notes', SHOT('wide'), 'x'), { visual: true }).length, 2, 'one cell for both states, and no pair');
+  assert.equal(findings(table('Before (main) | After (this PR)', SHOT('before, wide'), 'same'), { visual: true }).length, 1, 'a single image column');
+});
+
+test('--visual fails an image with empty alt text or a stitched composite', () => {
+  assert.equal(findings(PAIR.replace('before, Acme header', ''), { visual: true }).length, 1);
+  assert.equal(findings(PAIR + `\n**All three**\n\n<img src="https://example.com/x.png" alt="">\n`, { visual: true }).length, 1);
+  assert.equal(findings(PAIR + `\n**All three**\n\n${SHOT('side-by-side of before, after and prototype')}\n`, { visual: true }).length, 1);
+});
+
+test('a labelled compare grid counts as the pair', () => {
+  assert.deepEqual(findings(`**Header alignment**\n\n${SHOT('Before (main) | After (this PR) | Prototype grid, Acme and Globex')}\n`, { visual: true }), []);
 });
 
 test('without --visual a video-only body is clean', () => {
