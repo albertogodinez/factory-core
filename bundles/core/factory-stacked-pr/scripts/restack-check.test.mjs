@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { netdiff } from './restack-check.mjs';
+import { netdiff, conflicts } from './restack-check.mjs';
 
 const ENV = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete ENV[k];
@@ -50,5 +50,43 @@ test('a merge-tree from the old parent head keeps the child to its own net diff'
     const merged = git(s.d, 'commit-tree', tree, '-p', s.child, '-p', s.trunk, '-m', 'merge main');
     const r = netdiff({ before: `${s.oldParent}..${s.child}`, after: `${s.trunk}..${merged}`, cwd: s.d });
     assert.deepEqual(r, { ok: true, added: [], dropped: [], changed: [], resurrected: [] });
+  } finally { s.dispose(); }
+});
+
+// main and the branch both edit x.txt. The branch's second commit undoes its first, so a merge is clean
+// while a rebase stops on the first commit.
+function revertedEdit() {
+  const d = mkdtempSync(join(tmpdir(), 'restack-check-'));
+  git(d, 'init', '-q', '-b', 'main');
+  commit(d, 'init', { 'x.txt': 'base\n', 'y.txt': 'y\n' });
+  git(d, 'checkout', '-qb', 'feat');
+  const first = commit(d, 'try a', { 'x.txt': 'a\n' });
+  commit(d, 'back out a', { 'x.txt': 'base\n', 'y.txt': 'y2\n' });
+  git(d, 'checkout', '-q', 'main');
+  commit(d, 'trunk b', { 'x.txt': 'b\n' });
+  return { d, first, dispose: () => rmSync(d, { recursive: true, force: true }) };
+}
+
+test('a clean merge preview does not hide a conflict a rebase would stop on', () => {
+  const s = revertedEdit(); try {
+    const r = conflicts({ base: 'main', head: 'feat', cwd: s.d });
+    assert.deepEqual(r.merge, { ok: true, paths: [] });
+    assert.equal(r.rebase.ok, false);
+    assert.equal(r.rebase.commit, s.first);
+    assert.equal(r.rebase.subject, 'try a');
+    assert.deepEqual(r.rebase.paths, ['x.txt']);
+    assert.equal(r.ok, false);
+  } finally { s.dispose(); }
+});
+
+test('a real conflict is reported by path, and a clean branch passes both', () => {
+  const s = revertedEdit(); try {
+    git(s.d, 'checkout', '-qb', 'clash', 'main~1');
+    commit(s.d, 'clash', { 'x.txt': 'c\n' });
+    const r = conflicts({ base: 'main', head: 'clash', cwd: s.d });
+    assert.deepEqual(r.merge, { ok: false, paths: ['x.txt'] });
+    git(s.d, 'checkout', '-qb', 'calm', 'main~1');
+    commit(s.d, 'calm', { 'z.txt': 'z\n' });
+    assert.equal(conflicts({ base: 'main', head: 'calm', cwd: s.d }).ok, true);
   } finally { s.dispose(); }
 });

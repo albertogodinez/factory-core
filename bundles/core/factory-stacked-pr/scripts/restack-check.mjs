@@ -6,6 +6,9 @@
 //   netdiff --before <oldBase>..<oldHead> --after <newBase>..<newHead> [--cwd dir]
 //       The child's net diff before and after the rebuild, file by file (patch-ids, so line moves don't count).
 //       ok is true when they match. resurrected lists files the rebuild adds that the child never added.
+//   conflicts --base <ref> --head <ref> [--cwd dir]
+//       The paths a merge of head into base conflicts on, and the first commit (and its paths) a rebase of
+//       head onto base stops at. Both in memory: no checkout, no refs moved.
 //
 // Prints JSON; exit 1 when ok is false, 2 on a usage or git error.
 import { execFileSync } from 'node:child_process';
@@ -43,6 +46,31 @@ export function netdiff({ before, after, cwd = process.cwd() }) {
   return { ok: !added.length && !dropped.length && !changed.length, added, dropped, changed, resurrected };
 }
 
+// merge-tree in memory: { tree } when clean, { paths } when it conflicts. Writes objects, never refs.
+function mergeTree(cwd, base, ours, theirs) {
+  const a = ['merge-tree', '--write-tree', '--name-only', '--no-messages', ...(base ? ['--merge-base', base] : []), ours, theirs];
+  try { return { tree: run(cwd, a).split('\n')[0] }; } catch (e) {
+    if (e.status !== 1) throw e;
+    return { paths: e.stdout.split('\n').slice(1).filter(Boolean).sort() };
+  }
+}
+
+// What a merge of <head> into <base> and a rebase of <head> onto <base> would each hit. GitHub's mergeable
+// reads the merge; a hosted rebase replays commit by commit and can stop where the merge is clean.
+export function conflicts({ base, head, cwd = process.cwd() }) {
+  if (!base || !head) fail('conflicts needs --base and --head');
+  const m = mergeTree(cwd, null, base, head);
+  const merge = { ok: !m.paths, paths: m.paths || [] };
+  let onto = run(cwd, ['rev-parse', base]).trim();
+  let rebase = { ok: true };
+  for (const c of run(cwd, ['rev-list', '--reverse', '--no-merges', `${base}..${head}`]).split('\n').filter(Boolean)) {
+    const r = mergeTree(cwd, `${c}^`, onto, c);
+    if (r.paths) { rebase = { ok: false, commit: c, subject: run(cwd, ['log', '-1', '--format=%s', c]).trim(), paths: r.paths }; break; }
+    onto = run(cwd, ['commit-tree', r.tree, '-p', onto, '-m', 'rehearsal']).trim();
+  }
+  return { ok: merge.ok && rebase.ok, merge, rebase };
+}
+
 function args(argv) {
   const o = { _: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -58,6 +86,7 @@ export function main(argv) {
   const o = args(rest);
   switch (cmd) {
     case 'netdiff': return netdiff({ before: o.before, after: o.after, cwd: o.cwd });
+    case 'conflicts': return conflicts({ base: o.base, head: o.head, cwd: o.cwd });
     default: fail(`unknown command "${cmd ?? ''}"; see the header of restack-check.mjs`);
   }
 }
