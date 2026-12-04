@@ -40,15 +40,15 @@
       },
       "usage": "\\bgh (api|pr|auth|release|repo|stack|issue|run|search)\\b",
       "min": "2.100.0",
-      "verified": "2.104.0",
+      "verified": "2.106.1",
       "latest": {
         "type": "github",
         "repo": "cli/cli"
       },
       "install": "brew upgrade gh, or https://cli.github.com",
       "notes": "2.100.0 for `gh pr create --attach` (factory-pr-create). 2.97.0 misreports a DNS failure as an invalid token.",
-      "reviewed": "2026-11-16",
-      "decision": "adopted: auth status (both accounts), pr list --json through the ~/bin/gh wrapper unchanged on 2.104.0; auth status now surfaces the underlying network error instead of the 2.97 invalid-token misreport"
+      "reviewed": "2026-12-04",
+      "decision": "adopted: auth status, pr list/run list --json, api --jq (incl. ~/bin/gh wrapper) unchanged on 2.106.1; 2.106.0 security fixes; auth logout now revokes unless --no-revoke"
     }
   ]
 }
