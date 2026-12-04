@@ -93,6 +93,10 @@ problem below, solved by one command.
 
 `gh stack merge` is all-or-nothing and cannot bypass branch protection. On a merge-queue base it
 queues instead, picks its own merge method, and the PRs may land in separate groups.
+`gh stack merge <pr-no>` lands only the contiguous prefix from the bottom through that PR. Before it, list
+from `gh stack view --json` the PRs it includes and the ones that stay open, and state both. After it,
+match the new `origin/<trunk>` head to the `headSha` of the deploy workflow's run
+(`gh run list --workflow <deploy> --branch <trunk> --json headSha,status`) before saying what deployed.
 
 ## Before you open a stacked PR: two checks
 
