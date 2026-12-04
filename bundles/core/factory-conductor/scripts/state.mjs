@@ -352,7 +352,8 @@ export async function waitForRun(file, phase, n, { seconds = 300, env = process.
     if (run.launcher && !adapter) adapter = { launcher: run.launcher, skillsDirs: launcherSetup(state, env).skillsDirs, tag: run.tag };
     const remaining = deadline - performance.now();
     if (run.ended) {
-      const cleanup = adapter && run.outcome !== 'killed' && run.notes && existsSync(run.notes) ? closeSession(adapter) : null;
+      // Every handed-off outcome closes, a conductor kill too; a missing handoff stays open for inspection.
+      const cleanup = adapter && !run.missing_handoff && run.notes && existsSync(run.notes) ? closeSession(adapter) : null;
       if (cleanup !== 'busy' || remaining <= 0) return handoff(phase, run, cleanup);
     } else if (remaining <= 0) {
       if (!adapter) return { phase, n, outcome: 'waiting' };
@@ -438,9 +439,14 @@ function recordEnd(file, state, phase, notes, at, { env = {}, n } = {}) {
   return { phase, n: run.n, outcome: notes.outcome, notes: notesFile, ...(unreviewed && { reviewed_range: 'reset: head_sha no longer contains it' }), status: status(state) };
 }
 
-export function kill(file, phase, why, at) {
+// The conductor stopped the run, so its owned session closes now if idle; `busy` means wait for that run again.
+export function kill(file, phase, why, at, env = process.env) {
   if (!why) fail('kill needs --why: the reason is the lesson');
-  return end(file, phase, killedNotes(phase, why), at);
+  const out = end(file, phase, killedNotes(phase, why), at);
+  const state = load(file);
+  const run = exactRun(state, phase, out.n);
+  if (!run.launcher) return out;
+  return { ...out, cleanup: closeSession({ launcher: run.launcher, skillsDirs: launcherSetup(state, env).skillsDirs, tag: run.tag }) };
 }
 
 const killedNotes = (phase, why) => ({ phase, outcome: 'killed', summary: `stopped by the conductor: ${why}`, friction: [why] });
@@ -548,7 +554,7 @@ export function main(argv, env = process.env) {
       if (o['run-number'] === true || (n !== undefined && (!Number.isSafeInteger(n) || n < 1))) fail('--run-number must be positive');
       return end(need(), o._[0], notes, now(), { env, n });
     }
-    case 'kill': return kill(need(), o._[0], o.why);
+    case 'kill': return kill(need(), o._[0], o.why, now(), env);
     case 'live': return live(need(), env, o.tag);
     case 'context': {
       const window = o.window === undefined ? undefined : Number(o.window);

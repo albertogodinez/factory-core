@@ -15,6 +15,7 @@ export function closeOwnedTab(tag, {
   hc = (argv) => json('hc', [...argv, '--json']),
   app = (argv) => json('herdr-app', argv),
   caller = process.env.HC_TERMINAL_ID,
+  rm = (address) => spawnSync('hc', ['rm', address], { encoding: 'utf8', timeout: 3000 }).status === 0,
 } = {}) {
   if (!/^conductor:.+:(intake|work|review|deploy|ci-monitor|close):[1-9]\d*$/.test(tag)) return 'unowned';
   const matches = hc(['ls', '--all', '--label', `factory.tag=${tag}`])?.terminals;
@@ -40,13 +41,16 @@ export function closeOwnedTab(tag, {
     if (other.parent === address && other.state === 'live') return 'busy';
   }
 
+  // A finished terminal does no work, so when its tab can't be closed whole (Herdr closed, the tab gone, or
+  // shared with other panes) remove the terminal itself: Herdr drops its pane.
+  const finished = detail.state === 'finished';
+  const remove = () => (rm(address) ? 'closed' : 'unknown');
   const view = app(['ls']);
-  if (!Array.isArray(view?.spaces)) return 'unknown';
+  if (!Array.isArray(view?.spaces)) return finished ? remove() : 'unknown';
   const tab = view.spaces.find((s) => s.id === space)?.tabs?.find((t) => t.id === id);
-  if (!tab) return 'absent';
-  if (tab.terminals?.length !== 1) return 'unowned';
+  if (!tab) return finished ? remove() : 'absent';
+  if (tab.terminals?.length !== 1 || tab.terminals[0].terminal !== address) return finished ? remove() : 'unowned';
   const pane = tab.terminals[0];
-  if (pane.terminal !== address) return 'unowned';
   if (pane.sub_agents?.length || (detail.state === 'live' && !idle(pane.status))) return 'busy';
   const result = app(['do', 'tab.close', JSON.stringify({ id, confirmed: true })]);
   return result && !result.error && result.ok !== false ? 'closed' : 'unknown';

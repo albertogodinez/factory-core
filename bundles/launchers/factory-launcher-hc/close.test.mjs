@@ -16,8 +16,10 @@ function fixture() {
   const details = { t1: { state: 'live' }, t3: detail, t4: { state: 'live' } };
   const matches = [{ address: 't3' }];
   const calls = [];
+  const removed = [];
   const close = (target = tag) => closeOwnedTab(target, {
     caller: 't1',
+    rm: (address) => { removed.push(address); return true; },
     hc: (args) => args[0] === 'get' ? details[args[1]] :
       { terminals: args.includes('--label') ? matches : Object.keys(details).map((address) => ({ address })) },
     app: (args) => {
@@ -26,7 +28,7 @@ function fixture() {
       return { ok: true };
     },
   });
-  return { detail, pane, tab, details, matches, calls, close };
+  return { detail, pane, tab, details, matches, calls, removed, close };
 }
 
 test('closes only the idle tagged phase tab', () => {
@@ -63,4 +65,17 @@ test('a finished terminal may close its own tab without a live agent status', ()
   f.detail.status = null;
   f.pane.status = null;
   assert.equal(f.close(), 'closed');
+});
+
+test('a finished owned terminal in a shared or missing tab is removed, never a live one', () => {
+  const f = fixture();
+  f.tab.terminals.push({ terminal: 't9' });
+  assert.equal(f.close(), 'unowned', 'live and idle: the shared tab stays');
+  f.detail.state = 'finished';
+  assert.equal(f.close(), 'closed');
+  f.tab.terminals.pop();
+  f.tab.id = 'gone';
+  assert.equal(f.close(), 'closed');
+  assert.deepEqual(f.removed, ['t3', 't3']);
+  assert.deepEqual(f.calls, [], 'no tab closed');
 });

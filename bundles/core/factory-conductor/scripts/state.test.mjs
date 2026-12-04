@@ -623,3 +623,18 @@ test('wait rechecks after an exit signal and sends cleanup only the handed-off t
     assert.equal(readFileSync(closed, 'utf8'), r.tag);
   } finally { f.dispose(); }
 });
+
+test('kill closes the killed run\'s owned session, and wait retries a busy close', async () => {
+  const f = fixture(); try {
+    const path = testLauncher(f, { argv: ['term', '{agent}', '{prompt}'], live: 'live.mjs', liveExact: true, close: 'close.mjs' });
+    const r = launch(f.file, 'work', { env: f.env });
+    const answer = join(f.root, 'answer');
+    writeFileSync(answer, 'busy');
+    writeFileSync(join(path, 'close.mjs'), `import { readFileSync } from 'node:fs'; console.log(readFileSync(${JSON.stringify(answer)}, 'utf8'))`);
+    const killed = kill(f.file, 'work', 'looping on the same test', undefined, f.env);
+    assert.equal(killed.cleanup, 'busy');
+    setTimeout(() => writeFileSync(answer, 'closed'), 300);
+    const waited = await waitForRun(f.file, 'work', r.n, { env: f.env, seconds: 3 });
+    assert.deepEqual([waited.outcome, waited.cleanup], ['killed', 'closed']);
+  } finally { f.dispose(); }
+});
