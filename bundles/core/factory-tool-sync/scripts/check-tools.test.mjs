@@ -145,3 +145,24 @@ test('--online also runs factory-second-opinion\'s check-models and goes red on 
     assert.equal(go('--online').status, 0);
   } finally { t2.cleanup(); }
 });
+
+test('upgrading a CLI behind a PATH wrapper invalidates the version cache', { skip: process.platform === 'win32' }, () => {
+  const wrapDir = join(t.root, 'wrap'), realDir = join(t.root, 'real'), wskills = join(t.root, 'wskills'), wstate = join(t.root, 'wstate');
+  const real = (version) => {
+    write(join(realDir, `toolwrapped-${version}.mjs`), `console.log('toolwrapped ${version}');\n`);
+    writeFileSync(join(realDir, 'toolwrapped'), `#!/bin/sh\nexec "${process.execPath}" "${join(realDir, `toolwrapped-${version}.mjs`)}" "$@"\n`);
+    chmodSync(join(realDir, 'toolwrapped'), 0o755);
+  };
+  real('1.0.0');
+  write(join(wrapDir, 'toolwrapped'), `#!/bin/sh\nexec "${join(realDir, 'toolwrapped')}" "$@"\n`);
+  chmodSync(join(wrapDir, 'toolwrapped'), 0o755);
+  write(join(wskills, 'alpha/tools.json'), { tools: [pin('toolwrapped', { verified: '2.0.0' })] });
+  write(join(wskills, 'alpha/SKILL.md'), 'Runs toolwrapped.\n');
+  const run = () => spawnSync(process.execPath, [SCRIPT, '--skills', wskills, '--state', wstate], {
+    encoding: 'utf8', env: { ...process.env, PATH: [wrapDir, realDir, process.env.PATH].join(delimiter) },
+  });
+  assert.match(run().stdout, /BEHIND\s+toolwrapped 1\.0\.0/);
+  real('2.0.0');
+  const after = run();
+  assert.ok(!/toolwrapped 1\.0\.0/.test(after.stdout), after.stdout);
+});

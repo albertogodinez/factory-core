@@ -54,6 +54,7 @@ For each `CHANGED` tool:
    node .agents/skills/factory-tool-sync/scripts/check-tools.mjs --bump <id> --decision "adopted" --min 0.41.0
    node .agents/skills/factory-tool-sync/scripts/check-tools.mjs --bump <id> --decision "skipped: <why>"
    ```
+6. For an adopted release, upgrade the installed copy too: the one first on `PATH` (`which -a <cli>`), with the tool that installed it, which may not be the one the `install` hint names. Re-run the check. The review is done when it reports no `BEHIND`.
 
 ## Review a stale model pin
 

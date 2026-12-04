@@ -93,16 +93,20 @@ export function loadPins(skillsDir) {
 
 // --- environment -----------------------------------------------------------------
 
-function onPath(bin) {
+// Every copy of bin on PATH, first match first.
+function allOnPath(bin) {
   const exts = WIN ? ['', ...(process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';')] : [''];
+  const found = [];
   for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
     for (const ext of exts) {
       const p = path.join(dir, bin + ext);
-      if (dir && existsSync(p) && statSync(p).isFile()) return p;
+      if (dir && existsSync(p) && statSync(p).isFile()) found.push(p);
     }
   }
-  return null;
+  return found;
 }
+
+const onPath = (bin) => allOnPath(bin)[0] ?? null;
 
 // Tools print versions to stdout or stderr and some exit non-zero while doing it.
 async function probe([bin, ...args], pattern, env = {}) {
@@ -148,11 +152,14 @@ function resolveContext(o) {
 export async function localChecks({ tools, users, say, cachePath }) {
   let below = 0;
   const cache = existsSync(cachePath) ? safeJson(cachePath, {}) : {};
-  // Some CLIs take half a second to print a version, so a rerun reuses the last answer until the
-  // binary behind the PATH entry changes.
-  async function installedVersion(t, bin) {
-    const real = realpathSync(bin);
-    const key = `${real}:${statSync(real).mtimeMs}`;
+  // Some CLIs take half a second to print a version, so a rerun reuses the last answer until a
+  // binary of that name on PATH changes. Every copy counts: the first may be a wrapper that execs a
+  // later one, and upgrading the later one leaves the wrapper untouched.
+  async function installedVersion(t) {
+    const key = allOnPath(t.version.argv[0]).map((p) => {
+      const real = realpathSync(p);
+      return `${real}:${statSync(real).mtimeMs}`;
+    }).join('|');
     if (cache[t.id]?.key === key) return cache[t.id].version;
     const version = await probe(t.version.argv, t.version.pattern, t.version.env);
     if (version) cache[t.id] = { key, version };
@@ -163,7 +170,7 @@ export async function localChecks({ tools, users, say, cachePath }) {
     if (!users[t.id].length) say('UNUSED', `${t.id}: no skill matches /${t.usage}/; drop it from tools.json or fix the pattern`);
     const bin = onPath(t.version.argv[0]);
     if (!bin) { say('MISSING', `${t.id} is not on PATH${by}; ${t.install}`); return; }
-    const v = await installedVersion(t, bin);
+    const v = await installedVersion(t);
     if (!v) { say('UNKNOWN', `${t.id}: could not read a version from \`${t.version.argv.join(' ')}\`; fix version.pattern`); return; }
     const hint = (ver) => t.install.replace('<version>', ver);
     if (t.min && cmp(v, t.min) < 0) { below++; say('BELOW', `${t.id} ${v} is older than ${t.min}, the lowest the skills need${by}; ${hint(t.verified ?? t.min)}`); }
