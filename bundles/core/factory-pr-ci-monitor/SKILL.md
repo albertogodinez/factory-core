@@ -178,6 +178,7 @@ Applies only when your prompt names a `factory-conductor` state file: you are it
 - **Outcomes**, written per the conductor's `_exit.md`:
   - open findings: `outcome: fail`, `ci` set to `red` or `green`. The conductor runs work, then a review round.
   - merged or closed: `outcome: pass`, `ci: merged` or `closed`. Run teardown only if the prompt says so.
+  - before any `pass`, re-run `open-findings.mjs` with `--self <PR author>`. A comment by that account still in `open` gets its in-thread reply (step 4.4) first; a `pass` with one unanswered is not a pass.
   - a question only the user can answer, or an other-human comment that needs them: `outcome: blocked` with the `question`.
   - the idle-tick stop (3a) on an open PR: `outcome: blocked`, with a `question` that says what the PR waits on (an approval, the merge, a queued runner). Never `pass`: the conductor would relaunch you at once.
   - context past about 150k tokens: `outcome: pass` with the current `ci`, `head_sha` and `findings`. A fresh run continues from the state file.
