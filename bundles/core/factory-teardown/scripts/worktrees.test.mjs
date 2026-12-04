@@ -97,6 +97,37 @@ test('retire previews by default, removes a candidate through git and keeps its 
   } finally { f.cleanup(); }
 });
 
+test('a detached HEAD already on a remote branch is finished; nothing on it is lost', () => {
+  const f = fixture(); try {
+    const detached = f.add('pushed', { commit: false, detach: true });
+    write(join(detached, 'x.txt'), 'x'); git(detached, 'add', '-A'); git(detached, 'commit', '-qm', 'pushed');
+    git(f.repo, 'update-ref', 'refs/remotes/origin/feat/pushed', git(detached, 'rev-parse', 'HEAD').trim());
+    const w = f.of(f.inv(), detached);
+    assert.deepEqual([w.status, w.reason], ['candidate', 'detached HEAD already on origin/feat/pushed']);
+  } finally { f.cleanup(); }
+});
+
+test('retire lists the ignored files it deletes, and refuses to delete evidence unless told to', () => {
+  const f = fixture(); try {
+    const shots = f.add('shots'), kept = f.add('kept');
+    write(join(shots, '.gitignore'), 'tmp/\nnode_modules/\n'); git(shots, 'add', '.gitignore'); git(shots, 'commit', '-qm', 'ignore');
+    write(join(shots, 'node_modules', 'big.js'), 'x'); write(join(shots, 'tmp', 'after.png'), 'png'); write(join(shots, 'tmp', 'take.webm'), 'webm');
+    write(join(kept, 'tmp', 'before.png'), 'png');
+    f.prs([{ headRefName: 'shots', state: 'MERGED', number: 1 }, { headRefName: 'kept', state: 'MERGED', number: 2 }]);
+    const o = { root: f.repo, stateRoot: f.state, store, current: f.repo };
+    const preview = retire({ ...o, worktree: shots });
+    assert.deepEqual(preview.ignored.sort(), ['node_modules/', 'tmp/']);
+    assert.deepEqual(preview.evidence.sort(), ['tmp/after.png', 'tmp/take.webm']);
+    assert.match(preview.rescue, /cp -R/);
+    const refused = retire({ ...o, worktree: shots, apply: true });
+    assert.equal(refused.status, 'kept');
+    assert.match(refused.reason, /evidence/);
+    assert.ok(existsSync(join(shots, 'tmp', 'after.png')));
+    assert.deepEqual(f.of(f.inv(), kept).evidence, ['tmp/before.png'], 'a worktree kept for untracked files names its evidence too');
+    assert.equal(retire({ ...o, worktree: shots, apply: true, discardEvidence: true }).status, 'removed');
+  } finally { f.cleanup(); }
+});
+
 test('PR states must be gh pr list JSON; the CLI saves them and reports when they were taken', () => {
   const f = fixture(); try {
     const bad = join(f.root, 'bad.json'); write(bad, { headRefName: 'x' });

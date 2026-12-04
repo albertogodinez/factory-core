@@ -95,7 +95,26 @@ function finished(w, { main, base, prs, idle, idleDays: limit }) {
     const days = Math.floor(idle);
     return idle >= limit ? { done: `no commits beyond ${base}, idle ${days}d` } : { done: null, why: `no commits beyond ${base} yet, idle ${days}d (under ${limit}d: may be new work)` };
   }
+  if (!w.branch && w.head) {
+    const on = run(main, ['branch', '-r', '--contains', w.head, '--format=%(refname:short)']).stdout?.split('\n').map(r => r.trim()).filter(r => r && !r.endsWith('/HEAD')) ?? [];
+    if (on.length) return { done: `detached HEAD already on ${on[0]}` };
+  }
   return { done: null, why: w.branch ? `commits not on ${base || 'a base branch'}${prs.length ? '' : '; no PR states saved'}` : 'detached HEAD with commits on no branch' };
+}
+// What `git worktree remove` deletes without asking: ignored files and folders (collapsed, e.g. node_modules/).
+function ignoredFiles(path) {
+  return git(path, ['status', '--porcelain=v1', '-z', '--ignored=traditional', '--untracked-files=normal']).split('\0').filter(e => e.startsWith('!! ')).map(e => e.slice(3));
+}
+// Untracked or ignored screenshots and videos (PR evidence often sits in an ignored tmp/), outside node_modules.
+const MEDIA = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'webm', 'mp4', 'mov'];
+function evidenceFiles(path) {
+  return git(path, ['ls-files', '-z', '--others', '--', ...MEDIA.map(e => `:(glob,icase)**/*.${e}`), ':(exclude,glob)**/node_modules/**']).split('\0').filter(Boolean);
+}
+// A copy into the state dir, which outlives the worktree, one command per top-level folder.
+function rescueOf(path, files, stateRoot) {
+  const dest = join(stateRoot || '<stateRoot>', 'evidence', path.split(/[\\/]/).pop());
+  const tops = [...new Set(files.map(f => f.split('/')[0]))];
+  return `mkdir -p ${JSON.stringify(dest)} && ${tops.map(t => `cp -R ${JSON.stringify(join(path, t))} ${JSON.stringify(dest + '/')}`).join(' && ')}`;
 }
 
 export function inventory({ root, stateRoot, store, now = Date.now(), idleDays: limit = IDLE_DAYS, sizes = false, current = process.cwd() }) {
@@ -119,22 +138,25 @@ export function inventory({ root, stateRoot, store, now = Date.now(), idleDays: 
       if (!f.done) { keep(f.why); continue; }
       entry.finished = f.done;
       const { links, work } = changes(path);
-      if (work.length) { keep(`uncommitted changes (${work.length} file${work.length === 1 ? '' : 's'})`); continue; }
+      const media = evidenceFiles(path), evidence = media.length ? { evidence: media, rescue: rescueOf(path, media, stateRoot) } : {};
+      if (work.length) { worktrees.push({ ...entry, ...evidence, reason: `uncommitted changes (${work.length} file${work.length === 1 ? '' : 's'})` }); continue; }
       const owner = runs.find(r => r.m && real(r.m.root) === path && (r.m.status === 'active' || r.m.resources.some(x => x.type !== 'scratch' && !x.released)));
       if (owner) { keep(`teardown run ${owner.m.id} still owns resources here`); continue; }
-      worktrees.push({ ...entry, status: 'candidate', reason: f.done, links, ...(sizes ? { bytes: bytesOf(path) } : {}) });
+      worktrees.push({ ...entry, status: 'candidate', reason: f.done, links, ignored: ignoredFiles(path), ...evidence, ...(sizes ? { bytes: bytesOf(path) } : {}) });
     } catch (e) { worktrees.push({ ...entry, status: 'failed', reason: e.message }); }
   }
   return { main, base, prStatesCheckedAt: saved?.checkedAt ?? null, worktrees };
 }
 
 // Re-checks one worktree and, with apply, removes it: factory links first, then plain git worktree remove.
-export function retire({ worktree, apply = false, ...o }) {
+// Screenshots and videos among the files it would delete stop it, unless discardEvidence: copy them out with `rescue` first.
+export function retire({ worktree, apply = false, discardEvidence = false, ...o }) {
   if (!worktree) throw new Error('retire needs --worktree <path>');
   const target = real(worktree), inv = inventory(o);
   const w = inv.worktrees.find(x => x.path === target);
   if (!w) throw new Error(`not a linked worktree of ${inv.main}: ${target}`);
   if (w.status !== 'candidate' || !apply) return w;
+  if (w.evidence && !discardEvidence) return { ...w, status: 'kept', reason: `${w.evidence.length} screenshot or video file${w.evidence.length === 1 ? '' : 's'} would be deleted (${w.evidence.slice(0, 3).join(', ')}); copy them out with: ${w.rescue}, then retire with --discard-evidence` };
   try {
     for (const link of w.links) { const p = join(target, link); if (lstatSync(p).isSymbolicLink()) unlinkSync(p); }
     git(inv.main, ['worktree', 'remove', target]);

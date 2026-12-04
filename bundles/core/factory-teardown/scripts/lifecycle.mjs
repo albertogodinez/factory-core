@@ -340,7 +340,7 @@ export function listRuns(stateRoot) {
 
 function args(argv) {
   const [command, ...rest] = argv, o = {};
-  const booleans = ['apply', 'dry-run', 'verified', 'pending', 'sizes'];
+  const booleans = ['apply', 'dry-run', 'verified', 'pending', 'sizes', 'discard-evidence'];
   const strings = ['state-root', 'owner-pid', 'log', 'cwd', 'run', 'kind', 'path', 'class', 'status', 'pid', 'type', 'session', 'app', 'worktree', 'url', 'intermediate-hours', 'pr-states', 'idle-days', 'min-gb'];
   for (let i = 0; i < rest.length; i++) { if (rest[i] === '--') { o.command = rest.slice(i + 1); break; } const key = rest[i].replace(/^--/, ''); if (booleans.includes(key)) o[key] = true; else if (strings.includes(key) && rest[i + 1] && !rest[i + 1].startsWith('--')) o[key] = rest[++i]; else throw new Error(`unknown or incomplete option: ${rest[i]}`); }
   if (o.apply && o['dry-run']) throw new Error('apply and dry-run are exclusive');
@@ -361,7 +361,7 @@ export async function main(argv) {
   const opts = { ...o, stateRoot: boundRoot || ctx.stateRoot, root: ctx?.project.root || cwd, intermediateHours: Number(o['intermediate-hours']), ...(o['owner-pid'] ? { ownerPid: Number(o['owner-pid']) } : {}) };
   if (['worktrees', 'retire', 'refresh-prs'].includes(command)) {
     const w = await import('./worktrees.mjs');
-    const wo = { ...opts, root: cwd, current: process.cwd(), store: { saveState, readState, listRuns }, ...(o['idle-days'] ? { idleDays: Number(o['idle-days']) } : {}) };
+    const wo = { ...opts, root: cwd, current: process.cwd(), discardEvidence: Boolean(o['discard-evidence']), store: { saveState, readState, listRuns },...(o['idle-days'] ? { idleDays: Number(o['idle-days']) } : {}) };
     if (!(wo.idleDays === undefined || (Number.isFinite(wo.idleDays) && wo.idleDays >= 1))) throw new Error('idle-days must be at least 1');
     if (o['pr-states']) w.savePrStates({ stateRoot: opts.stateRoot, store: wo.store, file: resolve(o['pr-states']) });
     if (command === 'refresh-prs') { const v = w.refreshPrStates(wo); return { checkedAt: v.checkedAt, prs: v.prs.length }; }
