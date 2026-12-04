@@ -412,7 +412,7 @@ test('approved filing can precede ready work and a changed owner invalidates app
     assert.equal(call('intake-revision'), revision);
     assert.equal(call('intake-check', 'work').revision, revision);
     set(f.file, ['plan=plans/other.md']);
-    assert.throws(() => start(f.file, 'work'), /Approve this intake scope revision/);
+    assert.throws(() => start(f.file, 'work'), /Approve this intake scope revision.*plan path plans\/other\.md, so edit the approved plan in place/);
     set(f.file, ['plan=null']);
     set(f.file, ['intake.owner=Platform team']);
     assert.notEqual(call('intake-revision'), revision);

@@ -13,17 +13,25 @@ export function scopeRevision({ intake, plan, ticket }) {
   ])).digest('hex');
 }
 
-function scopeApproved(state, revision) {
-  if (!state.decisions) return false;
+function scopeRows(state) {
+  if (!state.decisions) return [];
   const file = resolve(state.worktree, state.decisions);
   let log;
   try { log = readFileSync(file, 'utf8'); }
-  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
-  const decision = log.split(/\r?\n/).map((line) => line.split('\t')).findLast(
-    ([, phase, action, , evidence]) => phase === 'intake' && evidence === revision
-      && ['approve-scope', 'revoke-scope'].includes(action),
-  );
-  return decision?.[2] === 'approve-scope';
+  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  return log.split(/\r?\n/).map((line) => line.split('\t')).filter(
+    ([, phase, action]) => phase === 'intake' && ['approve-scope', 'revoke-scope'].includes(action));
+}
+
+function scopeApproved(state, revision) {
+  return scopeRows(state).findLast(([, , , , evidence]) => evidence === revision)?.[2] === 'approve-scope';
+}
+
+// The plan path is part of the revision: an approval of an earlier revision is voided by a new plan
+// file as much as by a changed slice. Say so, so the plan is edited in place instead.
+function approvalHint(state) {
+  if (!state.plan || !scopeRows(state).some(([, , action]) => action === 'approve-scope')) return '';
+  return ` (an earlier revision was approved; the revision covers the plan path ${state.plan}, so edit the approved plan in place rather than writing a new file)`;
 }
 
 // The first row of the plan's "Decisions to settle" table still marked open, as its decision text.
@@ -50,7 +58,7 @@ export function intakeBlocker(state, gate) {
   if (routed && gate !== 'completion') {
     return `Intake routes this slice to ${proposal.disposition}: ${proposal.owner}`;
   }
-  if (!scopeApproved(state, scopeRevision(state))) return 'Approve this intake scope revision in the decision log';
+  if (!scopeApproved(state, scopeRevision(state))) return `Approve this intake scope revision in the decision log${approvalHint(state)}`;
   if (routed) return null;
   const decision = openDecision(state);
   if (decision) return `Open decision in the plan: ${decision} (settle it with who confirms, or mark it unconfirmed)`;
