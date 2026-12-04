@@ -39,7 +39,8 @@
 // commit sha in backticks that isn't a link.
 //
 // Body shape (warnings): a claim that the PR "doesn't touch X" or "only gates Y" with no `git diff` over the merge base
-// in the body; numbered items, takes or steps that are not strictly increasing; a body past the word ceiling; and, with
+// in the body; numbered items, takes or steps that are not strictly increasing; a body past the word ceiling; more than three linked commits outside the
+// Recorded at / Verified at stamps; and, with
 // a template, headings out of the template's order. Re-run the check after every `gh pr edit --body-file`.
 //
 // Evidence (warnings): a video inside a collapsed <details>, and a Before/After section with no Prompt:/Route:/Steps: line.
@@ -334,6 +335,8 @@ export function numberingWarnings(body) {
 }
 
 const WORD_CEILING = 450;
+const COMMIT_LINK_CEILING = 3;
+const COMMIT_LINK = /\/commits?\/([0-9a-f]{7,40})\b/gi;
 const HEADING_LINE = /^(#{2,4})\s+(.*\S)\s*$/;
 const headingKey = (text) => text.toLowerCase().replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim();
 
@@ -353,6 +356,8 @@ export function shapeWarnings(body, template) {
   const out = [];
   const words = wordCount(body);
   if (words > WORD_CEILING) out.push(`the body is ${words} words of prose (ceiling ${WORD_CEILING}); a reviewer reads it in one pass. Cut what the diff, the table or the screenshots already say, and keep the template's sections`);
+  const linked = new Set(body.split('\n').filter((line) => !/\b(?:recorded|verified) at\b/i.test(line)).flatMap((line) => [...line.matchAll(COMMIT_LINK)].map((match) => match[1].slice(0, 7).toLowerCase())));
+  if (linked.size > COMMIT_LINK_CEILING) out.push(`the body links ${linked.size} commits (ceiling ${COMMIT_LINK_CEILING}); the PR's commit list already has them. Keep a link only where the body's argument needs that one commit`);
   if (template) {
     const order = template.split('\n').map((line) => HEADING_LINE.exec(line)?.[2]).filter(Boolean).map(headingKey);
     let at = -1;

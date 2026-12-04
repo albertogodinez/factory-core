@@ -284,6 +284,13 @@ test('a body past the word ceiling warns; tables, code and URLs do not count', (
   assert.equal(wordCount('one two\n```\nthree\n```\n'), 2);
 });
 
+test('more than three linked commits warn; Recorded at and Verified at stamps do not count', () => {
+  const link = (sha) => `[\`${sha}\`](https://example.com/o/r/pull/1/commits/${sha}000000000000000000000000000000000)`;
+  const shas = ['a1b2c3d', 'b2c3d4e', 'c3d4e5f', 'd4e5f6a'];
+  assert.equal(shapeWarnings(shas.map((sha) => `- ${link(sha)} does a thing`).join('\n')).length, 1);
+  assert.deepEqual(shapeWarnings(shas.slice(0, 3).map((sha) => `- ${link(sha)}`).join('\n') + `\nRecorded at ${link('e5f6a7b')}\nVerified at ${link('e5f6a7b')}\n`), []);
+});
+
 test('sections out of the template order warn', () => {
   const template = '## Summary\n## Testing\n## Checklist\n';
   assert.equal(shapeWarnings('## Testing\nx\n## Summary\ny\n', template).length, 1);
