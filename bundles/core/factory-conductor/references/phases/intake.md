@@ -17,7 +17,7 @@ Then, either way:
    - **No entry applies:** say so in the notes summary (`feature map: no impact, <why>`, or `feature map: none` when the project has no map). Don't end `pass` with neither a `feature_entry` nor that line.
    - Before the plan relies on its driving steps, replay the first two or three.
 2. Open every source the ticket, plan, task or an earlier run's notes names (a pasted link, a recording, a prototype, a thread) in this run, and list them in the notes' `evidence`. A source you can't open (too large, behind a login, a failed fetch) is a dependency with gate `filing`, owner `user`, status `pending` and the source as its evidence, plus its own question. Never scope from someone else's summary of it. Then compare each requested item with trunk, active PRs and tickets. Trace relevant triggers and inputs to their owners. Put corrections that belong in active work there as a proposed route. Split out owner decisions and prerequisites from the slice this ticket can deliver. Each open question names the decision and who makes it.
-3. Save the plan path and proposal in state with `set plan=<path> intake=<JSON>` before requesting scope approval. One proposal could look like this.
+3. Save the plan path and proposal in state with `set plan=<path> intake=<JSON>` before requesting scope approval. Each number in it cites the command or source that measured it, or says `estimate`. A reused primitive's behaviour (an override, a default) is read at each call site the plan relies on, not assumed. One proposal could look like this.
 
    ```json
    {
