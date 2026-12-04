@@ -1,6 +1,6 @@
 ---
 name: factory-stacked-pr
-description: 'Create, maintain, and land a stack of dependent pull requests, with GitHub''s `gh stack` where the host has it, else chained base branches. Covers CI that never runs because of a base-branch filter, a squash-merged parent that strands the child, and a child whose diff bloats after its parent is rebased. Triggers on "stack this PR", "stacked PR", "stack on top of", "split into dependent PRs", "PR 2 of 3", "my parent PR merged", "restack", "retarget the PR", "re-merge the parent".'
+description: 'Create, maintain, and land a stack of dependent pull requests, with GitHub''s `gh stack` where the host has it, else chained base branches. Covers CI that never runs because of a base-branch filter, a squash-merged parent (the child conflicts or revives deleted files), and a child whose diff bloats after its parent is rebased. Triggers on "stack this PR", "stacked PR", "split into dependent PRs", "PR 2 of 3", "my parent PR merged", "restack", "retarget the PR", "re-merge the parent".'
 user_invocable: true
 ---
 
@@ -165,13 +165,27 @@ git worktree remove --force "$TMPDIR/rebase-test"
 Re-check every child when its parent is rebased, merged or force-pushed, and again after `gh stack merge`:
 
 ```bash
-gh pr view <child> --json baseRefName,changedFiles,mergeStateStatus,mergeable
+git fetch origin
+gh pr view <parent> --json state
+gh pr view <child> --json baseRefName,headRefOid,changedFiles,mergeStateStatus,mergeable
 git diff --stat origin/<trunk>...<child-branch>
 ```
 
-- **A child diff far past its own files** (a 41-file diff on a 3-file change) means the parent's new commits are not in the child's history. Merge the new parent, or `origin/<trunk>` once the parent has landed, into the child: a merge commit, not a rebase. Run the suite and push.
+- **Read the parent's `state` before choosing what to merge.** A `MERGED` parent means one merge of `origin/<trunk>` and `gh pr edit <child> --base <trunk>`; merging the parent branch first only makes a second trunk merge.
+- **A `headRefOid` that isn't your HEAD** means GitHub or another session already restacked the child. Read `git log HEAD..origin/<child>`; when it holds the restack, `git reset --keep origin/<child>` and check that instead of rebuilding.
+- **After a squash-merged parent, merge from the old parent head.** A plain `git merge origin/<trunk>` takes the wrong merge base: it replays the parent's change against its own squash, conflicts file by file, and brings back files the parent's review deleted. The old parent head is the one the child was built on (`git merge-base HEAD origin/<parent>` while that branch exists, else `stack.mjs since`). This needs no force-push:
+
+```bash
+OLD=<old parent head>
+git merge-tree --write-tree --merge-base "$OLD" origin/<trunk> HEAD > "$TMPDIR/mt"; echo "EXIT=$?"   # 1: real conflicts, listed after the tree id: resolve them before going on
+C=$(git commit-tree "$(head -1 "$TMPDIR/mt")" -p HEAD -p origin/<trunk> -m "Merge origin/<trunk> after #<parent> landed")
+node .agents/skills/factory-stacked-pr/scripts/restack-check.mjs netdiff --before "$OLD..HEAD" --after "origin/<trunk>..$C"
+git merge --ff-only "$C"   # once netdiff exits 0; then the suite, then a plain push
+```
+
+- **A rebuilt tree is unproven until `netdiff` passes**, conflicts or not: it compares the child's net diff before and after, file by file, and `resurrected` names files the rebuild adds that the child never did. A rewrite of several branches the user approved uses each PR's own old base as `OLD` and lands in one `git push --atomic` with a `--force-with-lease=refs/heads/<b>:<old sha>` per branch.
+- **A child diff far past its own files** (a 41-file diff on a 3-file change) means the parent's new commits are not in the child's history. Merge the new parent into the child (after a squash landing, the merge-tree above): a merge commit, not a rebase. Run the suite and push.
 - **A merge is what GitHub itself does.** Its Update branch button writes `Merge branch '<base>' into <head>` with GitHub as committer. The stack page's "Rebase stack" rewrites the child's history, so use it only with the user's yes.
-- **Where force-push is off the table**, build that merge with `git commit-tree <merged tree> -p <child head> -p <new parent head>` and fast-forward the branch to it.
 - **Every PR in the stack gets its own `mergeable` and `mergeStateStatus` read** after a split or a merge (`CONFLICTING` or `DIRTY` on a lower PR hides behind a green top one; the field values are defined in `factory-pr-ci-monitor`'s tick step 1), and `factory-pr-ci-monitor` watches all of them, not just the top.
 
 ## One writer per branch
@@ -216,8 +230,8 @@ Merge order: #557 → this. Retarget toward `<trunk>` once #557 lands.
 
 - **"Force-pushing stales the review threads."** It did not. After a rebase + `--force-with-lease`, all
   four inline threads survived with `outdated=false` and their replies intact. Do not choose the worse
-  git strategy to protect threads that are not actually at risk — and never choose merge over rebase on
-  a squash-merged parent, where merge is strictly worse.
+  git strategy to protect threads that are not actually at risk. On a squash-merged parent a plain
+  merge of trunk is strictly worse than a rebase; the merge-tree from the old parent head (After the parent moves) is not.
 - **"`gh pr checks` exiting non-zero means a check failed."** Exit code 8 means *not all passing yet*,
   which includes pending. Read the rows, not the exit code.
 - **Never `cmd | tail` and then read `$?`** — that reports the pipe's status. Capture the exit code
