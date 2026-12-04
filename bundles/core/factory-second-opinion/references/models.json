@@ -1,8 +1,8 @@
 {
-  "verified": "2026-11-02",
+  "verified": "2026-12-04",
   "reviewers": {
     "codex": {
-      "model": "gpt-6-sol",
+      "model": "gpt-6.2-sol",
       "effort": "high",
       "track": "^gpt-(\\d+(?:\\.\\d+)?)-sol$"
     },
