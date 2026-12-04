@@ -11,7 +11,7 @@ If `factory-second-opinion-*` companion is installed, read it first.
 
 ## Run a review
 
-1. Write the prompt to a file under `tmp/second-opinion/` (keep it untracked). It must stand alone: the reviewer sees nothing of this session. Give it the paths to read (diff, plan, persona file), what to look for, and the output format you want back. Tell it not to modify files.
+1. Write the prompt to a file under `tmp/second-opinion/` (keep it untracked). It must stand alone: the reviewer sees nothing of this session. Give it the paths to read (diff, plan, persona file), what to look for, and the output format you want back. Quote acceptance criteria and the user's words verbatim from their source, not your summary of them. Tell it not to modify files.
 2. Dispatch it, in the background when other work can run meanwhile:
    ```bash
    node .agents/skills/factory-second-opinion/scripts/dispatch.mjs \
