@@ -270,6 +270,16 @@ export function liveTags({ launcher, skillsDirs, tag }) {
   } catch { return null; }
 }
 
+// One session's status in the terminal app (working, blocked, idle, done, error): the `"live"` script run with
+// `--tag <tag> --status` prints {"status": ...} when the file sets "liveStatus": true. null when it can't say.
+export function sessionStatus({ launcher, skillsDirs, tag }) {
+  const { spec, f } = launcher ? readLauncher(launcher, skillsDirs) : {};
+  if (!spec?.live || spec.liveStatus !== true || !tag) return null;
+  const r = spawnSync(process.execPath, [join(dirname(f), spec.live), '--tag', tag, '--status'], { encoding: 'utf8', timeout: 15000 });
+  if (r.status !== 0) return null;
+  try { const s = JSON.parse(r.stdout)?.status; return typeof s === 'string' ? s : null; } catch { return null; }
+}
+
 // After a launch, the file's `"after"` script gets the launch's stdout (hc prints the new terminal's
 // address) and a title for it: `node <script> --title <title>` with the output on stdin. That is how a
 // terminal app's tab gets a name instead of a number. Best effort: a note, never a failed launch.

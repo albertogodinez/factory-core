@@ -6,6 +6,7 @@
   "name": ["--label", "agent.role={role}", "--label", "agent.what={what}"],
   "live": "live.mjs",
   "liveExact": true,
+  "liveStatus": true,
   "after": "after.mjs",
   "close": "close.mjs"
 }

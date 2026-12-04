@@ -21,7 +21,8 @@
 //   end    --state <file> <phase> --notes <file|-> [--run-number <n>]  (validates the notes, applies their handoff; measures the
 //                                                 run from its session log, see usage.mjs)
 //   kill   --state <file> <phase> --why <text>    (the conductor's notes for a phase it stopped)
-//   wait   --state <file> <phase> --run-number <n> [--seconds <n>]
+//   wait   --state <file> <phase> --run-number <n> [--seconds <n>]   (1–600, default 300; exits 3 while the run is
+//                                                 open, 4 when its session sits idle or errored without ending it)
 //   live   --state <file> [--tag <tag>]           (tags of this ticket's phase sessions still open)
 //   context [--window <tokens>]                 (this session's latest measured input budget)
 //   status --state <file>
@@ -37,7 +38,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { validate } from '../../factory-context/scripts/validate.mjs';
-import { launchFor, afterLaunch, closeSession, liveTags, pickLauncher, pickAgent, sessionAgent, sh } from '../../factory-reflect/scripts/candidates.mjs';
+import { launchFor, afterLaunch, closeSession, liveTags, sessionStatus, pickLauncher, pickAgent, sessionAgent, sh } from '../../factory-reflect/scripts/candidates.mjs';
 import { contextBudget, measure, readSessionReceipt } from './usage.mjs';
 import { intakeBlocker, scopeRevision, workBlocker } from './intake.mjs';
 import { compareReceipt, sessionOptions, sessionPath } from './session.mjs';
@@ -340,11 +341,17 @@ export function receipt(file, phase, n, env = process.env) {
   });
 }
 
-export async function waitForRun(file, phase, n, { seconds = 300, env = process.env } = {}) {
+// While the run is open, wait asks the launcher about its session every checkMs and at the deadline. A session
+// that exited is a missing handoff. One that sits finished (done or idle) or errored without ending its run is
+// reported at once instead of after the whole wait. A run still open prints `waiting`, never an `outcome`.
+const STALLED = ['done', 'idle', 'error'];
+export async function waitForRun(file, phase, n, { seconds = 300, env = process.env, checkMs = 10000, graceMs = 60000 } = {}) {
   if (!Number.isSafeInteger(n) || n < 1) fail('wait needs a positive --run-number');
-  if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 600) fail('--seconds must be 1–600');
+  if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 600) fail('--seconds must be 1–600; for longer, repeat wait while it exits 3');
   if (!PHASES.includes(phase)) fail('wait needs a phase');
   const deadline = performance.now() + seconds * 1000;
+  let nextCheck = performance.now() + checkMs;
+  const waiting = (liveness, extra) => ({ phase, n, waiting: true, ...(liveness ? { liveness } : {}), ...extra });
   let adapter;
   for (;;) {
     const state = load(file);
@@ -355,26 +362,30 @@ export async function waitForRun(file, phase, n, { seconds = 300, env = process.
       // Every handed-off outcome closes, a conductor kill too; a missing handoff stays open for inspection.
       const cleanup = adapter && !run.missing_handoff && run.notes && existsSync(run.notes) ? closeSession(adapter) : null;
       if (cleanup !== 'busy' || remaining <= 0) return handoff(phase, run, cleanup);
-    } else if (remaining <= 0) {
-      if (!adapter) return { phase, n, outcome: 'waiting' };
-      const tags = liveTags(adapter);
-      if (tags === null) return { phase, n, outcome: 'waiting', liveness: 'unknown' };
-      if (tags.length) return { phase, n, outcome: 'waiting', liveness: 'live' };
-      try {
-        const exited = edit(file, (current) => {
-          const exact = exactRun(current, phase, n);
-          if (exact.ended) return false;
-          const why = `Missing handoff: ${exact.tag} exited before saving phase notes`;
-          exact.missing_handoff = true;
-          recordEnd(file, current, phase, killedNotes(phase, why), now(), { n });
-          return true;
-        });
-        if (exited) return handoff(phase, exactRun(load(file), phase, n));
-        continue;
-      } catch (error) {
-        if (!(error instanceof StateBusy)) throw error;
-        return { phase, n, outcome: 'waiting', liveness: 'exited' };
-      }
+    } else if (remaining <= 0 || performance.now() >= nextCheck) {
+      nextCheck = performance.now() + checkMs;
+      const tags = adapter ? liveTags(adapter) : null;
+      if (tags?.length) {
+        const status = Date.now() - Date.parse(run.started) >= graceMs ? sessionStatus(adapter) : null;
+        if (STALLED.includes(status)) return waiting('idle', { status });
+        if (remaining <= 0) return waiting('live');
+      } else if (tags) {
+        try {
+          const exited = edit(file, (current) => {
+            const exact = exactRun(current, phase, n);
+            if (exact.ended) return false;
+            const why = `Missing handoff: ${exact.tag} exited before saving phase notes`;
+            exact.missing_handoff = true;
+            recordEnd(file, current, phase, killedNotes(phase, why), now(), { n });
+            return true;
+          });
+          if (exited) return handoff(phase, exactRun(load(file), phase, n));
+          continue;
+        } catch (error) {
+          if (!(error instanceof StateBusy)) throw error;
+          if (remaining <= 0) return waiting('exited');
+        }
+      } else if (remaining <= 0) return waiting(adapter ? 'unknown' : undefined);
     }
     await delay(Math.min(1000, Math.max(0, remaining)));
   }
@@ -573,6 +584,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   try {
     const out = await main(process.argv.slice(2));
     console.log(typeof out === 'string' ? out : JSON.stringify(out, null, 2));
+    // wait: 3 while the run is open, so `until S wait ...; do [ $? -eq 3 ] || break; done` waits past 600s; 4 for a stalled session.
+    if (out?.waiting) process.exitCode = out.liveness === 'idle' ? 4 : 3;
   } catch (e) {
     if (!(e instanceof StateError)) throw e;
     console.error(JSON.stringify({ error: 'conductor', message: e.message }));

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { git, makeRepo } from '../../../../tests/fixtures/make.mjs';
 import { init, load, set, start, end, kill, status, digest, launch, live, waitForRun, describe, phasePrompt, main, StateError } from './state.mjs';
@@ -335,7 +336,7 @@ test('wait returns only the named run handoff, even after a retry starts', async
     const second = start(f.file, 'work');
     assert.deepEqual(await pending, { phase: 'work', n: first.n, outcome: 'blocked', notes: ended.notes });
     assert.deepEqual(await waitForRun(f.file, 'work', second.n, { seconds: 1 }), {
-      phase: 'work', n: second.n, outcome: 'waiting',
+      phase: 'work', n: second.n, waiting: true,
     });
   } finally { f.dispose(); }
 });
@@ -636,5 +637,32 @@ test('kill closes the killed run\'s owned session, and wait retries a busy close
     setTimeout(() => writeFileSync(answer, 'closed'), 300);
     const waited = await waitForRun(f.file, 'work', r.n, { env: f.env, seconds: 3 });
     assert.deepEqual([waited.outcome, waited.cleanup], ['killed', 'closed']);
+  } finally { f.dispose(); }
+});
+
+test('wait reports a session that went idle without ending its run at once, and exits 3 or 4 from the CLI', async () => {
+  const f = fixture(); try {
+    const path = testLauncher(f, { argv: ['term', '{agent}', '{prompt}'], live: 'live.mjs', liveExact: true, liveStatus: true });
+    const r = launch(f.file, 'work', { env: f.env });
+    const status = join(f.root, 'status');
+    writeFileSync(status, 'working');
+    writeFileSync(join(path, 'live.mjs'), `
+      import { readFileSync } from 'node:fs';
+      if (process.argv[4] === '--status') console.log(JSON.stringify({ status: readFileSync(${JSON.stringify(status)}, 'utf8') }));
+      else console.log(JSON.stringify([process.argv[3]]));
+    `);
+    const wait = (seconds) => waitForRun(f.file, 'work', r.n, { env: f.env, seconds, checkMs: 200, graceMs: 0 });
+    assert.deepEqual(await wait(1), { phase: 'work', n: r.n, waiting: true, liveness: 'live' });
+    writeFileSync(status, 'done');
+    const t0 = Date.now();
+    assert.deepEqual(await wait(30), { phase: 'work', n: r.n, waiting: true, liveness: 'idle', status: 'done' });
+    assert.ok(Date.now() - t0 < 5000, 'reported before the deadline');
+    assert.equal(load(f.file).phase, 'work', 'reported, not recorded: the conductor reads the tab');
+    const cli = new URL('./state.mjs', import.meta.url).pathname;
+    const run = (seconds) => spawnSync(process.execPath, [cli, 'wait', '--state', f.file, 'work', '--run-number', String(r.n), '--seconds', String(seconds)],
+      { env: { ...process.env, ...f.env }, encoding: 'utf8' });
+    writeFileSync(status, 'working');
+    assert.equal(run(1).status, 3);
+    assert.match(run(601).stderr, /repeat wait while it exits 3/);
   } finally { f.dispose(); }
 });

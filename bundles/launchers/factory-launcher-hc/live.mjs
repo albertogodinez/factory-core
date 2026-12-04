@@ -26,11 +26,19 @@ export function liveTags(get = hcJson, tag) {
     .map((t) => get(['get', t.address])?.labels?.['factory.tag']).filter(Boolean);
 }
 
+// The Herdr status of the one live terminal with this tag (working, blocked, idle, done, error), or null.
+export function tagStatus(get = hcJson, tag) {
+  const ls = get(['ls', '--label', `factory.tag=${tag}`]);
+  if (!Array.isArray(ls?.terminals)) throw new Error('hc ls failed');
+  const live = ls.terminals.filter((t) => t.state === 'live');
+  return live.length === 1 ? get(['get', live[0].address])?.status?.state ?? null : null;
+}
+
 const self = fileURLToPath(import.meta.url);
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
   try {
-    const [flag, tag] = process.argv.slice(2);
-    if (flag && (flag !== '--tag' || !tag)) throw new Error('usage: live.mjs [--tag <tag>]');
-    process.stdout.write(`${JSON.stringify(liveTags(hcJson, tag))}\n`);
+    const [flag, tag, status] = process.argv.slice(2);
+    if (flag && (flag !== '--tag' || !tag || (status && status !== '--status'))) throw new Error('usage: live.mjs [--tag <tag> [--status]]');
+    process.stdout.write(`${JSON.stringify(status ? { status: tagStatus(hcJson, tag) } : liveTags(hcJson, tag))}\n`);
   } catch (e) { process.stderr.write(`${e.message}\n`); process.exit(1); }
 }

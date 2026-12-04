@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { liveTags } from './live.mjs';
+import { liveTags, tagStatus } from './live.mjs';
 
 test('liveTags lists the factory.tag of each live terminal', () => {
   const fake = (args) => (args[0] === 'ls'
@@ -18,4 +18,12 @@ test('an exact tag uses one filtered listing and requires a live terminal', () =
   };
   assert.deepEqual(liveTags(get('live'), tag), [tag]);
   assert.deepEqual(liveTags(get('exited'), tag), []);
+});
+
+test('an exact tag reports the Herdr status of its one live terminal', () => {
+  const tag = 'conductor:ticket:work:1';
+  const get = (terminals) => (args) => (args[0] === 'ls' ? { terminals } : { status: { state: 'done' } });
+  assert.equal(tagStatus(get([{ address: 't1', state: 'live' }]), tag), 'done');
+  assert.equal(tagStatus(get([{ address: 't1', state: 'exited' }]), tag), null);
+  assert.throws(() => tagStatus(() => null, tag), /hc ls failed/);
 });
