@@ -181,10 +181,12 @@ record_begin() {
   # `record start` returns about 2.1 s after capture begins, so the take's 0 s is that much earlier.
   RECORD_T0=$(python3 -c "import time;print(f'{time.time() - 2.1:.3f}')") || { _record_begin_failed "$?"; return $?; }
   # Which build this take shows, so "is the before really main?" is one jq away.
-  # RECORD_APP_DIR is the worktree the server runs from (a slot's worktree).
-  python3 -c 'import json,sys; json.dump({"url": sys.argv[1], "appDir": sys.argv[2] or None, "appSha": sys.argv[3] or None}, open(sys.argv[4], "w"))' \
+  # RECORD_APP_DIR is the worktree the server runs from (a slot's worktree). appDirty: tracked files differ from
+  # appSha (a local shim), so the take shows a build no commit has; check-pr-body --takes wants that said in the body.
+  python3 -c 'import json,sys; d=[l[3:] for l in sys.argv[5].splitlines() if l.strip()]; json.dump({"url": sys.argv[1], "appDir": sys.argv[2] or None, "appSha": sys.argv[3] or None, **({"appDirty": bool(d), "appDirtyFiles": d} if sys.argv[3] else {})}, open(sys.argv[4], "w"))' \
     "$(ab get url 2>/dev/null)" "${RECORD_APP_DIR:-}" \
-    "$([ -n "${RECORD_APP_DIR:-}" ] && git -C "$RECORD_APP_DIR" rev-parse HEAD 2>/dev/null)" "$RECORD_TAKE" || { _record_begin_failed "$?"; return $?; }
+    "$([ -n "${RECORD_APP_DIR:-}" ] && git -C "$RECORD_APP_DIR" rev-parse HEAD 2>/dev/null)" "$RECORD_TAKE" \
+    "$([ -n "${RECORD_APP_DIR:-}" ] && git -C "$RECORD_APP_DIR" status --porcelain=v1 --untracked-files=no 2>/dev/null)" || { _record_begin_failed "$?"; return $?; }
   sleep 2
 }
 

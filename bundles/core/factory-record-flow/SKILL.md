@@ -71,7 +71,7 @@ the flow from the project's feature map if it has one.
    ```
    | Helper | Does |
    |---|---|
-   | `record_begin <path> [WxH]` / `record_end` | set the viewport (`WxH`, else `VIEWPORT_W`/`VIEWPORT_H`, else 1440×900), start/stop with the cursor overlay at 30 fps; writes `<take>.take.json` with the page URL and, with `RECORD_APP_DIR=<served worktree>`, its commit; with `RECORD_APP_DIR` set it exits 2 before capture unless the current page answers HTTP 200 |
+   | `record_begin <path> [WxH]` / `record_end` | set the viewport (`WxH`, else `VIEWPORT_W`/`VIEWPORT_H`, else 1440×900), start/stop with the cursor overlay at 30 fps; writes `<take>.take.json` with the page URL and, with `RECORD_APP_DIR=<served worktree>`, its commit and `appDirty`/`appDirtyFiles` (tracked changes the commit lacks); with `RECORD_APP_DIR` set it exits 2 before capture unless the current page answers HTTP 200 |
    | `visible_button <name> [css-scope]` | a JS expression for the one visible button with that text or aria-label; throws on 0 or 2+ visible matches, so a hidden duplicate can't be picked |
    | `highlight <js-expr> <label> [color] [below\|above]` / `unhighlight` | outline the element and pin a label; exit 1 if nothing matched. Unhighlight right after the click: the label is fixed to the viewport |
    | `ref '<regex>'` | `@eN` ref of the first `snapshot -i` line that matches |
@@ -131,7 +131,7 @@ the flow from the project's feature map if it has one.
    attaching. `--captions` takes the after take's captions file and spans both halves. `node --test scripts/side-by-side.test.mjs` covers the refusal;
    `scripts/caption.test.mjs` covers the caption band; `scripts/record-lib.test.mjs` covers `record_begin`.
 6. **Write up the findings**, in two places. The PR body (or bug report) gets a
-   `Recorded at` line above each video with the sha linked (the PR-creation skill, if installed, says how), one line on what the video shows, and steps
+   `Recorded at` line above each video with the sha linked (the PR-creation skill, if installed, says how; its `check-pr-body.mjs --takes <take.json,…>` fails a take with `appDirty: true` until that line says `plus uncommitted <what>, not in this PR`), one line on what the video shows, and steps
    a reviewer can follow on any account to see it, e.g. "Ask for 2 adults in Las Vegas, open a
    hotel: the insights carousel shows v2." The run's report gets the rest: prompts in order, env and
    package versions, what was unreachable and why, and how it was recorded (agent-browser version,

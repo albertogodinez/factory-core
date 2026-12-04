@@ -153,6 +153,17 @@ shellTest('record_begin writes the served app commit beside the take', () => {
   assert.equal(take.appSha, sha);
 });
 
+shellTest('record_begin flags a served tree with uncommitted changes and names the files', () => {
+  const app = mkdtempSync(join(dir, 'app-'));
+  const g = (...args) => spawnSync('git', ['-C', app, ...args], { encoding: 'utf8' });
+  g('init', '-q'); writeFileSync(join(app, 'a.js'), 'one\n'); g('add', '-A');
+  g('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'one');
+  const take = () => { const r = begin('take.webm', { RECORD_APP_DIR: app, STUB_URL: appUp.url }); assert.equal(r.status, 0, r.stderr); return JSON.parse(readFileSync(join(dir, 'take.take.json'), 'utf8')); };
+  assert.deepEqual([take().appDirty, take().appDirtyFiles], [false, []]);
+  writeFileSync(join(app, 'a.js'), 'shim\n');
+  assert.deepEqual([take().appDirty, take().appDirtyFiles], [true, ['a.js']]);
+});
+
 const recording = (body, { before = '', env = {} } = {}) => {
   const work = mkdtempSync(join(dir, 'case-'));
   writeFileSync(log, '');

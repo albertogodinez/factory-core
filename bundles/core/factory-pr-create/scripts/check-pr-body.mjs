@@ -17,6 +17,9 @@
 // Stale recording: a body with a video must say which commit it was recorded at, on a line
 // `Recorded at \`<sha>\``. With --pr, if that commit is not the PR head and a UI file or a dependency
 // (package.json, a lockfile) changed since, it warns.
+// With --pr, a recorded commit that is not in the head's history (amended, rebased away, never pushed) fails.
+// --takes 'a.take.json,b.take.json' (record-flow's capture manifests) fails a take recorded on a tree with uncommitted
+// changes unless a Recorded at line says "uncommitted".
 // Warnings print on stderr as "!" and never change the exit code.
 //
 // Verified at: a body with a `## Verification` section must say which commit the checks ran on, on a line
@@ -88,7 +91,7 @@ function readPr(rawArgv) {
   const argv = rawArgv.filter((arg) => arg !== '--visual');
   const pr = argv.indexOf('--pr');
   if (pr === -1) {
-    const files = argv.filter((arg, i) => !arg.startsWith('--') && !['--template', '--ui-paths', '--repo'].includes(argv[i - 1]));
+    const files = argv.filter((arg, i) => !arg.startsWith('--') && !['--template', '--ui-paths', '--repo', '--takes'].includes(argv[i - 1]));
     if (files.length !== 1) usage('pass one body file, or --pr');
     return { body: readFileSync(files[0], 'utf8') };
   }
@@ -112,6 +115,10 @@ function compareFiles(repo) {
     const out = execFileSync('gh', ['api', `repos/${repo}/compare/${sha}...${head}`, '--paginate', '-q', '.files[].filename'], { encoding: 'utf8' });
     return out.split('\n').filter(Boolean);
   };
+}
+
+function compareStatus(repo) {
+  return (sha, head) => execFileSync('gh', ['api', `repos/${repo}/compare/${sha}...${head}`, '-q', '.status'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
 function prFiles(repo, number) {
@@ -162,6 +169,35 @@ export function recordingWarnings(body, { head, compare, isUi = DEFAULT_UI } = {
     if (ui.length) out.push(`recording is of ${sha} but the PR head is ${head.slice(0, 8)}; ${ui.length} UI file${ui.length === 1 ? '' : 's'} changed since: ${ui.slice(0, 5).join(', ')}${ui.length > 5 ? `, and ${ui.length - 5} more` : ''}. Re-record, or say in the body what changed`);
   }
   return out;
+}
+
+// A recording of a commit the head doesn't contain (an amended, rebased-away or never-pushed commit) shows a build the
+// PR can't produce. status(sha, head) is GitHub's compare status: "ahead" or "identical" means sha is in head's history.
+export function historyFindings(body, { head, status } = {}) {
+  const problems = [];
+  const warnings = [];
+  if (!head || !status || !VIDEO.test(body)) return { problems, warnings };
+  for (const sha of recordedShas(body)) {
+    if (head.toLowerCase().startsWith(sha)) continue;
+    let state;
+    try {
+      state = status(sha, head);
+    } catch (error) {
+      const first = String(error.message).split('\n')[0];
+      if (/\b404\b|no commit found|not found/i.test(first)) problems.push(`recorded at ${sha}, which the remote doesn't have (${first}); the video shows a build no pushed commit has. Push it, or re-record at the head`);
+      else warnings.push(`recorded at ${sha}; could not check that it is in the PR head's history (${first})`);
+      continue;
+    }
+    if (!['ahead', 'identical'].includes(state)) problems.push(`recorded at ${sha}, which is not in the PR head ${head.slice(0, 8)}'s history (${state}): the video shows a build the PR doesn't contain. Re-record at the head`);
+  }
+  return { problems, warnings };
+}
+
+// A take from record-flow (<take>.take.json) recorded on a tree with uncommitted changes shows what the PR alone doesn't
+// produce; its Recorded at line has to say so.
+export function takeFindings(body, takes = []) {
+  const labelled = /\brecorded at\b[^\n]*\buncommitted\b/i.test(body);
+  return takes.filter((take) => take.appDirty && !labelled).map((take) => `${take.file} was recorded on ${String(take.appSha).slice(0, 8)} plus uncommitted changes (${(take.appDirtyFiles ?? []).slice(0, 3).join(', ')}): the PR alone doesn't produce what it shows. Commit them, or say so on the line: "Recorded at \`<sha>\` plus uncommitted <what>, not in this PR"`);
 }
 
 export function verifiedShas(body) {
@@ -488,6 +524,11 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   const problems = findings(body, { visual });
   const compare = head && slug ? compareFiles(slug) : undefined;
   problems.push(...verificationFindings(body, { head, compare }));
+  const history = historyFindings(body, { head, status: head && slug ? compareStatus(slug) : undefined });
+  problems.push(...history.problems);
+  for (const warning of history.warnings) console.error(`! ${warning}`);
+  const takes = (flag(argv, '--takes') ?? '').split(',').filter(Boolean).map((file) => ({ file, ...JSON.parse(readFileSync(file, 'utf8')) }));
+  problems.push(...takeFindings(body, takes));
   if (number && slug) {
     try {
       problems.push(...canaryFindings(body, { patches: packagePatches(slug, number), isDraft }));

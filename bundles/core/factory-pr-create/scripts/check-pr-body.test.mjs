@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findings, recordingWarnings, recordedShas, verificationFindings, verifiedShas, canaryFindings, impliedVisual, checklistFindings, noiseWarnings, scopeClaimWarnings, numberingWarnings, shapeWarnings, wordCount, evidenceWarnings, stackFindings } from './check-pr-body.mjs';
+import { findings, recordingWarnings, recordedShas, verificationFindings, verifiedShas, canaryFindings, impliedVisual, checklistFindings, noiseWarnings, scopeClaimWarnings, numberingWarnings, shapeWarnings, wordCount, evidenceWarnings, stackFindings, historyFindings, takeFindings } from './check-pr-body.mjs';
 
 const VIDEO = 'Demo:\nhttps://github.com/user-attachments/assets/e78b568f-1fd9-436d-8807-bbfcbba2e2b3\n';
 const IMAGE = '**Header alignment**\n\n![after, Acme](https://github.com/user-attachments/assets/0d1c2b3a-0000-4000-8000-000000000000)\n';
@@ -308,6 +308,25 @@ test('a Before/After section with evidence but no Prompt or Route line warns', (
 test('a Prompt or Route line clears the Before/After warning', () => {
   const body = 'Route: /trips/new\n\n## Before (main)\n\n' + IMAGE + '\n## After (this PR)\n\n' + IMAGE;
   assert.deepEqual(evidenceWarnings(body), []);
+});
+
+test('a recording whose commit is not in the head history fails; an ancestor or the head passes', () => {
+  const body = VIDEO + 'Recorded at `abc1234`\n';
+  const status = (result) => () => { if (result instanceof Error) throw result; return result; };
+  assert.equal(historyFindings(body, { head: 'fff9999', status: status('diverged') }).problems.length, 1);
+  assert.equal(historyFindings(body, { head: 'fff9999', status: status(new Error('HTTP 404: No commit found for SHA: abc1234')) }).problems.length, 1, 'a sha the remote never saw');
+  assert.deepEqual(historyFindings(body, { head: 'fff9999', status: status('ahead') }).problems, []);
+  assert.deepEqual(historyFindings(body, { head: 'abc1234ffff', status: status('diverged') }).problems, [], 'the head itself');
+  const offline = historyFindings(body, { head: 'fff9999', status: status(new Error('timeout')) });
+  assert.deepEqual([offline.problems.length, offline.warnings.length], [0, 1], 'a failed lookup only warns');
+  assert.deepEqual(historyFindings(IMAGE, { head: 'fff9999', status: status('diverged') }).problems, [], 'no recording, no check');
+});
+
+test('a take recorded on a dirty tree fails unless its Recorded at line says uncommitted', () => {
+  const dirty = { file: 'after.take.json', appSha: 'abc1234def', appDirty: true, appDirtyFiles: ['src/shim.ts'] };
+  assert.equal(takeFindings(VIDEO + 'Recorded at `abc1234`\n', [dirty]).length, 1);
+  assert.deepEqual(takeFindings(VIDEO + 'Recorded at `abc1234` plus an uncommitted capture shim (not in this PR)\n', [dirty]), []);
+  assert.deepEqual(takeFindings(VIDEO + 'Recorded at `abc1234`\n', [{ ...dirty, appDirty: false, appDirtyFiles: [] }]), []);
 });
 
 test('a PR based on another PR with no stack fails; a stacked or trunk-based one passes', () => {
