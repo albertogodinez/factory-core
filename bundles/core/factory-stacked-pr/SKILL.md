@@ -79,7 +79,18 @@ gh api graphql -f query='{ repository(owner:"<org>",name:"<repo>"){ pullRequest(
 ```
 
 Fixing a wrong base afterwards is `gh pr edit <bottom> --base <trunk>`, which an auto-mode
-classifier may refuse; then the user has to run it. PR authoring (title, body, ticket, timeline) lives in
+classifier may refuse; then the user has to run it.
+
+`link`, `unstack` and `modify` can also change PRs you didn't name (one `link` marked a draft ready).
+Snapshot every PR in the stack before, read it again after, and report or undo any change outside the
+operation:
+
+```bash
+for n in <pr>...; do gh pr view $n --json number,isDraft,baseRefName,headRefOid,state; done > "$TMPDIR/stack-before.jsonl"
+```
+
+To detach the top of a stack, `gh stack unstack`, then `gh stack link --base <trunk>` the PRs you keep,
+bottom to top; check the stack's entry order and every snapshot field afterwards. PR authoring (title, body, ticket, timeline) lives in
 `factory-pr-create`; this skill owns the stack.
 
 Prefer `gh stack submit` when you want `gh stack` to own the branches too. `--auto` skips its editor
