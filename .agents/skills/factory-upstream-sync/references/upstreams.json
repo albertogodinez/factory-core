@@ -106,22 +106,22 @@
       "upstream": [
         {
           "path": "skills/engineering/improve-codebase-architecture",
-          "baseline": "4ae2317ddb22b046e26455e4f9c9b3aaaf62212d",
-          "hash": "587147dd230da299cc5e84971cb0a33f6676f8a6"
+          "baseline": "5da0a4333732cf4228a9a8cdb3559d0032ae96ef",
+          "hash": "008e786d49ce1d7deac4d74ca3c39e95741d44a9"
         },
         {
           "path": "skills/engineering/codebase-design",
-          "baseline": "4ae2317ddb22b046e26455e4f9c9b3aaaf62212d",
+          "baseline": "5da0a4333732cf4228a9a8cdb3559d0032ae96ef",
           "hash": "4cbe1c131e1ea54109cb1e4e5f3c505810db6606"
         },
         {
           "path": "skills/productivity/grilling",
-          "baseline": "4ae2317ddb22b046e26455e4f9c9b3aaaf62212d",
+          "baseline": "5da0a4333732cf4228a9a8cdb3559d0032ae96ef",
           "hash": "f551b6e0d219fdda0b6abf277f8f915b3127d1e9"
         }
       ],
-      "reviewed": "2026-11-06",
-      "decision": "adopted: 7739eae, subagents start with a fresh context window, not a fork (all three sentences)",
+      "reviewed": "2026-12-04",
+      "decision": "skipped: ours runs the interview from its own GRILLING.md, not a separate domain-modeling skill",
       "notes": "Merges three upstream skills into one; the HTML report draws diagrams with Pele (tracked separately)."
     },
     {
@@ -134,12 +134,12 @@
       "upstream": [
         {
           "path": "skills/engineering/ask-matt",
-          "baseline": "5beb35b040e3de97e54fa9e386d7e42d15c295c2",
-          "hash": "d6a0d9bf3cdc78cbfcbd6466ac5fd3deffb52877"
+          "baseline": "5da0a4333732cf4228a9a8cdb3559d0032ae96ef",
+          "hash": "b1734482407b989385050967838059194c527f3e"
         }
       ],
-      "reviewed": "2026-10-23",
-      "decision": "adopted",
+      "reviewed": "2026-12-04",
+      "decision": "skipped: wording only; we borrowed the router structure",
       "notes": "Structure only: a router over this repo's skills with a checked map."
     },
     {
@@ -169,12 +169,12 @@
       "upstream": [
         {
           "path": "pstack/skills/unslop",
-          "baseline": "9b93e81fb2921b9263d9463c15bafeabfe3903aa",
-          "hash": "4e572dd70e5557f490e3991c52ea58f0dcee8936"
+          "baseline": "eae858f3b0c8f6feb1cc2b37095d13133261fc58",
+          "hash": "3319d5baa095167501a128703a008446dd099d0c"
         }
       ],
-      "reviewed": "2026-10-23",
-      "decision": "adopted",
+      "reviewed": "2026-12-04",
+      "decision": "skipped: rules 32 and 33 only reworded",
       "notes": "Only rules 32 and 33 were ported; the Process, Adding soul, and rules 1, 2, 4, 6 and 21 are this toolkit's own."
     },
     {
@@ -189,17 +189,17 @@
       "upstream": [
         {
           "path": "pstack/skills/no-comments",
-          "baseline": "9b93e81fb2921b9263d9463c15bafeabfe3903aa",
-          "hash": "3a09487f06a3fcf9e313d397a29f5d2efde9283f"
+          "baseline": "eae858f3b0c8f6feb1cc2b37095d13133261fc58",
+          "hash": "6708dc37f8e2695b0063a60e06dcdc451eed5355"
         },
         {
           "path": "pstack/agents/comment-sicko.md",
-          "baseline": "9b93e81fb2921b9263d9463c15bafeabfe3903aa",
-          "hash": "209e3704dfa75022060c936bd3f3362fa3bbe254"
+          "baseline": "eae858f3b0c8f6feb1cc2b37095d13133261fc58",
+          "hash": "14c2402f3d8c81b39d75747d6eb892f343e6a903"
         }
       ],
-      "reviewed": "2026-10-23",
-      "decision": "adopted",
+      "reviewed": "2026-12-04",
+      "decision": "skipped: already covered; our step 2 traces the symbol itself",
       "notes": "Also a factory-review persona; its rules map to the upstream skill as a whole, not to single files. Repo-neutral wording."
     },
     {
@@ -212,12 +212,12 @@
       "upstream": [
         {
           "path": "pstack/skills/technical-writing",
-          "baseline": "9b93e81fb2921b9263d9463c15bafeabfe3903aa",
-          "hash": "f35560fd015d95ae92eb3c7414d3a48065299dfa"
+          "baseline": "eae858f3b0c8f6feb1cc2b37095d13133261fc58",
+          "hash": "545f2339fc1812c1b8343dec8937054a0dc29155"
         }
       ],
-      "reviewed": "2026-10-23",
-      "decision": "adopted",
+      "reviewed": "2026-12-04",
+      "decision": "skipped: wording churn (shortened text, worked example removed)",
       "notes": "For write-ups and reports, not PR descriptions."
     },
     {
@@ -230,12 +230,12 @@
       "upstream": [
         {
           "path": "pstack/skills/principle-attack-the-premise",
-          "baseline": "9b93e81fb2921b9263d9463c15bafeabfe3903aa",
-          "hash": "0b0de55b1f1e7a989a10dd8680f01a67ef378ebc"
+          "baseline": "eae858f3b0c8f6feb1cc2b37095d13133261fc58",
+          "hash": "c82bc65197a802bce740f4a65d39e9c600c79013"
         }
       ],
-      "reviewed": "2026-10-23",
-      "decision": "adopted"
+      "reviewed": "2026-12-04",
+      "decision": "skipped: wording churn (shortened text, no new rule)"
     },
     {
       "id": "principle-build-the-lever",
@@ -247,12 +247,12 @@
       "upstream": [
         {
           "path": "pstack/skills/principle-build-the-lever",
-          "baseline": "9b93e81fb2921b9263d9463c15bafeabfe3903aa",
-          "hash": "dd1ee184f4f4d585e42a006f0a1837afdbb3d627"
+          "baseline": "eae858f3b0c8f6feb1cc2b37095d13133261fc58",
+          "hash": "12058cceb18fcc376d4d4769f4f6712f1ed28b62"
         }
       ],
-      "reviewed": "2026-10-23",
-      "decision": "adopted"
+      "reviewed": "2026-12-04",
+      "decision": "skipped: wording churn (shortened text, no new rule)"
     },
     {
       "id": "principle-prove-it-works",
@@ -264,12 +264,12 @@
       "upstream": [
         {
           "path": "pstack/skills/principle-prove-it-works",
-          "baseline": "9b93e81fb2921b9263d9463c15bafeabfe3903aa",
-          "hash": "41e2142b6479db1dfdb9c2a3b856a895af61089d"
+          "baseline": "eae858f3b0c8f6feb1cc2b37095d13133261fc58",
+          "hash": "71f6ab944f3fc9d5bb9b1b261edfa80ded54b96c"
         }
       ],
-      "reviewed": "2026-10-23",
-      "decision": "adopted",
+      "reviewed": "2026-12-04",
+      "decision": "skipped: wording churn (shortened text, no new rule)",
       "notes": "Artifacts go to the toolkit's tmp/; decision logs to decisions/."
     },
     {
@@ -299,12 +299,12 @@
       "upstream": [
         {
           "path": "pstack/skills/show-me-your-work",
-          "baseline": "9b93e81fb2921b9263d9463c15bafeabfe3903aa",
-          "hash": "118c0642360ab53de52b3f8dd044102567dbcaa9"
+          "baseline": "eae858f3b0c8f6feb1cc2b37095d13133261fc58",
+          "hash": "80bcb3fb2a32b128b802ba77b6a67134f7070568"
         }
       ],
-      "reviewed": "2026-10-23",
-      "decision": "adopted",
+      "reviewed": "2026-12-04",
+      "decision": "skipped: already covered; ours already uses the other vendor's model",
       "notes": "Log lives in the toolkit's gitignored decisions/, never committed; the independent review runs through factory-second-opinion."
     },
     {
@@ -358,12 +358,12 @@
       "upstream": [
         {
           "path": "pstack/skills/poteto-help",
-          "baseline": "2776ddd2355d6d6c8747d3964600f28daf62f049",
-          "hash": "f0670fe669e944b4a42f027bd440aa21d50e46f8"
+          "baseline": "eae858f3b0c8f6feb1cc2b37095d13133261fc58",
+          "hash": "6eff305c109287c22d9f39fb553961578391b003"
         }
       ],
-      "reviewed": "2026-11-06",
-      "decision": "adopted: the /statechart row (34b1b7c) is our factory-ask MAP.md row; ab1f702's recipe wording is structure-only churn",
+      "reviewed": "2026-12-04",
+      "decision": "skipped: rows for /no-prose and /reframe, which we have not adopted, plus Cursor-specific wording",
       "notes": "Structure only."
     },
     {
@@ -376,12 +376,12 @@
       "upstream": [
         {
           "path": "pstack/skills/reflect",
-          "baseline": "e73df471cd4bd918367e99f3dd9c51bd53ddf5f0",
-          "hash": "fbc98c056509e9ee3dfceebbc0acfa4591491cc2"
+          "baseline": "eae858f3b0c8f6feb1cc2b37095d13133261fc58",
+          "hash": "e55de8143f337465bbbe2a7320065c4c9e7f14fe"
         }
       ],
-      "reviewed": "2026-10-24",
-      "decision": "skipped: plugins/cache rule is Cursor-plugin specific; our skills live in .agents/skills",
+      "reviewed": "2026-12-04",
+      "decision": "skipped: upstream collapsed to a single pass; notes keep our reviewers-plus-synthesizer shape",
       "notes": "Same reviewers-plus-synthesizer shape; routes lessons to checks, review rules, skill edits, GLOSSARY.md or AGENTS.md instead of a doc store."
     },
     {
@@ -418,12 +418,12 @@
       "upstream": [
         {
           "path": "pstack/skills/principle-fix-root-causes",
-          "baseline": "9b93e81fb2921b9263d9463c15bafeabfe3903aa",
-          "hash": "f1075eead43f95cd9896381345ff28f0da7e1aea"
+          "baseline": "eae858f3b0c8f6feb1cc2b37095d13133261fc58",
+          "hash": "6edd70a10872c757a49aac1d0b7a34e696901ac3"
         }
       ],
-      "reviewed": "2026-10-23",
-      "decision": "adopted",
+      "reviewed": "2026-12-04",
+      "decision": "skipped: wording churn (shortened text, no new rule)",
       "notes": "Rules map to the upstream principle as a whole."
     },
     {
@@ -437,12 +437,12 @@
       "upstream": [
         {
           "path": "pstack/skills/principle-test-behavior-not-implementation",
-          "baseline": "9b93e81fb2921b9263d9463c15bafeabfe3903aa",
-          "hash": "7fa3d5dba8496dcd08278a99903a2dfb58a2e179"
+          "baseline": "eae858f3b0c8f6feb1cc2b37095d13133261fc58",
+          "hash": "76d920dd320db21e8e8bc2a316554acfb1d23263"
         }
       ],
-      "reviewed": "2026-10-23",
-      "decision": "adopted",
+      "reviewed": "2026-12-04",
+      "decision": "skipped: wording churn (shortened text, no new rule)",
       "notes": "Rules map to the upstream principle as a whole."
     },
     {
