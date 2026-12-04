@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { claim, who, peers, event, since, guard, isStale, StackError } from './stack.mjs';
+import { claim, who, peers, event, since, guard, isStale, sameOwner, StackError } from './stack.mjs';
 
 const ledger = () => { const d = mkdtempSync(join(tmpdir(), 'factory-stack-test-')); return { d, dispose: () => rmSync(d, { recursive: true, force: true }) }; };
 const T0 = '2026-11-18T14:56:00Z', T1 = '2026-11-18T18:16:00Z', LATE = '2026-11-19T12:00:00Z';
@@ -83,6 +83,20 @@ test('guard --rewrite refuses while a live branch stacks on it; --worktree stand
     assert.equal(guard(d, { branch: 'p', worktree: '/w/p', at: T1 }).ok, true);
     assert.equal(guard(d, { branch: 'p', worktree: '/w/elsewhere', at: T1 }).ok, false, 'another worktree is another writer');
     assert.equal(guard(d, { branch: 'p', owner: 'one', rewrite: true, at: LATE }).ok, true, 'a stale child no longer blocks');
+  } finally { dispose(); }
+});
+
+test('a conductor slug and its short name are one owner; a refusal names both tags', () => {
+  const { d, dispose } = ledger(); try {
+    claim(d, { branch: 'feat/x', owner: 'ticket-a', at: T0 });
+    assert.equal(guard(d, { branch: 'feat/x', owner: 'ticket-a-1a2b3c4d', at: T1 }).ok, true);
+    assert.equal(event(d, { branch: 'feat/x', owner: 'ticket-a-1a2b3c4d', kind: 'pushed', head: 'abc', at: T1 }).by, 'ticket-a-1a2b3c4d');
+    claim(d, { branch: 'feat/y', owner: 'other-ticket-9f9f9f9f', at: T0 });
+    const no = guard(d, { branch: 'feat/y', owner: 'ticket-a-1a2b3c4d', at: T1 });
+    assert.equal(no.ok, false);
+    assert.match(no.note, /belongs to other-ticket-9f9f9f9f, not ticket-a-1a2b3c4d/);
+    assert.equal(sameOwner('main-aaaaaaaa', 'main-bbbbbbbb'), false);
+    assert.equal(sameOwner('hc:t73', 'hc:t74'), false);
   } finally { dispose(); }
 });
 

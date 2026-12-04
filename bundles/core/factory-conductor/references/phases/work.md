@@ -14,6 +14,6 @@ Finding `stack-resync` means the parent branch moved: merge `origin/<base>` into
 5. Before you end, add what the subagent had to work out to `feature_entry`: a step under `Driving it with`, a trap under `Gotchas`. Edit only that file. The next run starts from it instead of finding the same things again.
 6. Apply `principle-prove-it-works` before you call it done.
 
-Handoff: `head_sha`, `test_cmd` if you changed it, and each finding you fixed (`status: fixed`).
+Handoff: `head_sha`, `branch` when you cut or switched it (`end` refuses a pass whose checked-out branch differs from the state's), `test_cmd` if you changed it, and each finding you fixed (`status: fixed`).
 
 Read `_exit.md` in this directory and follow it.

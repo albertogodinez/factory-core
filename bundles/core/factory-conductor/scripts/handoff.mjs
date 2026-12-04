@@ -47,3 +47,14 @@ export function reviewBlocker(state, phase, notes) {
 // a rebase) reviewed other code, so it no longer counts.
 export const reviewStale = (state) => Boolean(state.reviewed_range && state.head_sha
   && isAncestor(state.worktree, reviewedEnd(state.reviewed_range), state.head_sha) === false);
+
+// Work and deploy write the branch: state.branch must be the one the worktree has checked out,
+// or later phases push, claim and open the PR on the wrong branch.
+export function branchBlocker(state, phase, notes) {
+  if (notes.outcome !== 'pass' || !['work', 'deploy'].includes(phase)) return null;
+  const r = spawnSync('git', ['-C', state.worktree, 'branch', '--show-current'], { encoding: 'utf8' });
+  const current = r.status === 0 ? r.stdout.trim() : '';
+  const branch = notes.handoff?.branch ?? state.branch;
+  if (!current || current === branch) return null;
+  return `the worktree is on ${current} but state.branch is ${branch ?? 'unset'}: hand over branch: "${current}"`;
+}

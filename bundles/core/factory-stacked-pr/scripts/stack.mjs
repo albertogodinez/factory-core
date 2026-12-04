@@ -67,6 +67,11 @@ function locked(file, fn) {
   try { return fn(); } finally { rmSync(lock, { force: true }); }
 }
 
+// A conductor's state slug is <stateRoot name>-<8 hex>, and stateRoot names are unique within one
+// ledger (they share its parent directory), so the short name and the slug are one owner.
+const shortOwner = (o) => o.replace(/-[0-9a-f]{8}$/, '');
+export const sameOwner = (a, b) => a === b || shortOwner(a) === b || shortOwner(b) === a;
+
 // A claim nobody has touched in STALE_HOURS is orphaned: its owner may be gone. Taking it over needs a reason.
 export const isStale = (c, at = now(), hours = STALE_HOURS) => !!c && !c.released && Date.parse(at) - Date.parse(c.heartbeat || c.claimed) > hours * 3600e3;
 
@@ -86,7 +91,7 @@ export function claim(dir, { branch, owner, base, pr, state, worktree, takeover 
   return locked(file, () => {
     const old = readJson(file);
     if (!old) return { ...write(file, fresh), created: true };
-    if (old.owner === owner || old.released) return write(file, old.released ? fresh : { ...old, ...fields, heartbeat: at });
+    if (sameOwner(old.owner, owner) || old.released) return write(file, old.released ? fresh : { ...old, ...fields, heartbeat: at });
     if (!takeover) fail(`${branch} is owned by ${old.owner} (last seen ${old.heartbeat}${isStale(old, at) ? ', stale' : ''}); ask the user, then claim with --takeover --why`);
     return write(file, { ...fresh, took_over: { from: old.owner, why, at } });
   });
@@ -108,7 +113,7 @@ export function event(dir, { branch, owner, kind, head, method, commit, at = now
   const file = claimFile(dir, branch);
   return locked(file, () => {
     const c = readJson(file);
-    if (c && c.owner !== owner && !c.released) fail(`${branch} is owned by ${c.owner}; only its owner records its events`);
+    if (c && !sameOwner(c.owner, owner) && !c.released) fail(`${branch} is owned by ${c.owner}, not ${owner}; only its owner records its events`);
     const rec = Object.fromEntries(Object.entries({ at, branch, kind, by: owner, head, method, commit }).filter(([, v]) => v !== undefined));
     appendFileSync(eventsFile(dir), JSON.stringify(rec) + '\n');
     if (c) write(file, { ...c, heartbeat: at, ...(head ? { head } : {}), ...(kind === 'merged' || kind === 'released' ? { released: at } : {}) });
@@ -135,9 +140,9 @@ export function guard(dir, { branch, owner, worktree, rewrite = false, at = now(
   if (children.length) return { ok: false, children, note: `${children.join(', ')} ${children.length > 1 ? 'are' : 'is'} stacked on ${branch}: a rewrite strands ${children.length > 1 ? 'them' : 'it'}. Merge instead; a rewrite is the user's to run` };
   const c = who(dir, branch, at);
   if (!c || c.released) return { ok: true, note: `${branch} is unclaimed: claim it before you write it` };
-  if (owner ? c.owner === owner : !c.worktree || same(c.worktree, worktree)) return { ok: true };
+  if (owner ? sameOwner(c.owner, owner) : !c.worktree || same(c.worktree, worktree)) return { ok: true };
   if (c.stale) return { ok: true, note: `${branch} has a stale claim by ${c.owner}: ask the user before a --takeover` };
-  return { ok: false, owner: c.owner, state: c.state ?? null, note: `${branch} belongs to ${c.owner}${c.worktree ? ` in ${c.worktree}` : ''}: read and report, don't write it` };
+  return { ok: false, owner: c.owner, state: c.state ?? null, note: `${branch} belongs to ${c.owner}${c.worktree ? ` in ${c.worktree}` : ''}${owner ? `, not ${owner}` : ''}: read and report, don't write it` };
 }
 
 function args(argv) {

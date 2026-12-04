@@ -83,3 +83,16 @@ test('only a review run grants reviewed_range, and only for commits head_sha con
     assert.equal(load(f.file).reviewed_range, null);
   } finally { f.dispose(); }
 });
+
+test('a work pass on a branch it cut hands that branch over', () => {
+  const f = fixture(); try {
+    makeRepo(f.worktree, { branch: 'research/topic' });
+    set(f.file, ['branch=research/topic']);
+    git(f.worktree, 'checkout', '-q', '-b', 'feat/the-change');
+    start(f.file, 'work');
+    const notes = { phase: 'work', outcome: 'pass', live: 'skipped: 4: no UI', handoff: { head_sha: git(f.worktree, 'rev-parse', 'HEAD') } };
+    assert.throws(() => end(f.file, 'work', notes), /on feat\/the-change but state.branch is research\/topic/);
+    end(f.file, 'work', { ...notes, handoff: { ...notes.handoff, branch: 'feat/the-change' } });
+    assert.equal(load(f.file).branch, 'feat/the-change');
+  } finally { f.dispose(); }
+});

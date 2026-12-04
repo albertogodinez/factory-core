@@ -218,7 +218,7 @@ S event --branch <mine> --owner <tag> pushed --head <sha>    # after a push; mer
 S since --branch <parent> --seen <sha>  # what the parent did since the head you last merged
 ```
 
-The owner tag is whatever finds the session again: a conductor's slug, or `hc:<terminal>`. A refused claim means another session owns the branch: ask the user before `--takeover --why`. Git refs, not the log, say whether the parent moved; the log says who moved it and what's coming.
+The owner tag is whatever finds the session again: a conductor's state `slug` (its short name without the hash matches too), or `hc:<terminal>`. A refused claim means another session owns the branch: ask the user before `--takeover --why`. Git refs, not the log, say whether the parent moved; the log says who moved it and what's coming.
 
 **A pushed branch changes by merge**: trunk or the parent merged in, the base moved with `gh pr edit --base`. A rebase, amend or force-push is the user's to approve (or run), and never while another PR stacks on the branch: read `gh pr list --base <branch>` (another author's PR isn't in the ledger) and `S peers` first. In Claude Code, `scripts/guard-push.mjs` runs `guard` on every `git push` from the push's worktree, `--rewrite` on a force-push, and refuses what the ledger forbids.
 
