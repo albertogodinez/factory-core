@@ -16,6 +16,7 @@ If `writeAllowed` is false, confirm each destructive step with the user.
 6. **Close out tracking.**
    - If `adapters.tracker` is set, run the adapter's after-merge steps: comment the merge SHA and what shipped, then run `tracker.mjs close --ticket <KEY>`, which moves the ticket to its terminal status and sets the resolution to done. Never move the status by hand: a ticket closed that way keeps an empty resolution. If it is unset, skip this and say so.
    - If the repo has a feature map, clear entries that were waiting on this PR: `node .agents/skills/factory-feature-map/scripts/clear-pending-prs.mjs --pr <PR URL> --apply`, then commit the change. Skip it if that skill isn't installed.
+   - If the PR added a lint ban (a rule, a restricted import), the open PRs that add the pattern go red on their next trunk merge. Grep each open PR's added lines for it (`gh pr diff <n> | grep -E '^\+.*<pattern>'`, for every `gh pr list --state open` number) and report the hits by PR.
    - Check any design decision records whose consequences describe code this PR changed: a "this stays" line about something the PR deleted is now false.
 7. **Remove completed monitor state.** Only after verified merge and successful teardown/closeout, delete this PR's `<stateRoot>/factory-pr-ci-monitor/pr-<N>.json`. Preserve it on partial failure so the next invocation can retry.
 8. **Report** what was removed and what was kept, and why.

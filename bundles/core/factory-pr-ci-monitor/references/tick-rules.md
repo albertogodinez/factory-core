@@ -34,6 +34,10 @@ Name each merge blocker from what GitHub returns, never from a guess. `MERGEABLE
 
 "Ready to merge" is said only when every PR in the stack reads `mergeStateStatus` `CLEAN`, each read on its own.
 
+## Lint against trunk
+
+A PR that adds a lint rule or ban, or one that reads `BEHIND`, is linted by CI on its merge with trunk, and trunk may have just added the pattern the ban rejects. Before reporting it green, lint the trunk-merged tree on a clean worktree: `git fetch origin <trunk>`, `git merge --no-commit --no-ff origin/<trunk>`, run `project.commands.lint`, `git merge --abort`. Fix what it finds on the branch.
+
 ## Network calls
 
 Bound every `gh` call in a tick: `perl -e 'alarm 60; exec @ARGV' gh …` (macOS has no `timeout`), with one retry. A read that still fails is reported as "could not read", and it does not advance `idle_ticks`: a tick that saw nothing is not an idle tick.
