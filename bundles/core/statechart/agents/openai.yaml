@@ -1,5 +1,5 @@
 interface:
   display_name: "Statechart"
-  short_description: "Model-check a state flow and draw it as a statechart"
+  short_description: "Model-check a state flow, or check a Lean 4 proof, and draw it as a chart"
 policy:
   allow_implicit_invocation: false
