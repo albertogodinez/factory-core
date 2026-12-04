@@ -96,3 +96,20 @@ test('a work pass on a branch it cut hands that branch over', () => {
     assert.equal(load(f.file).branch, 'feat/the-change');
   } finally { f.dispose(); }
 });
+
+test('a work pass hands over the head origin has, not an unpushed or superseded one', () => {
+  const f = fixture(); try {
+    makeRepo(f.worktree, { remote: 'git@example.invalid:acme/app.git', branch: 'feat/x', originHead: null });
+    set(f.file, ['branch=feat/x']);
+    const pushed = git(f.worktree, 'rev-parse', 'HEAD');
+    const notes = (head_sha) => ({ phase: 'work', outcome: 'pass', live: 'skipped: 4: no UI', handoff: { head_sha } });
+    start(f.file, 'work');
+    assert.throws(() => end(f.file, 'work', notes(pushed)), /origin\/feat\/x doesn't exist: push feat\/x/);
+    git(f.worktree, 'update-ref', 'refs/remotes/origin/feat/x', pushed);
+    git(f.worktree, 'commit', '-q', '--allow-empty', '-m', 'local only');
+    const local = git(f.worktree, 'rev-parse', 'HEAD');
+    assert.throws(() => end(f.file, 'work', notes(local)), /origin\/feat\/x is at .*not head_sha .*push it, or git fetch/);
+    git(f.worktree, 'update-ref', 'refs/remotes/origin/feat/x', local);
+    assert.equal(end(f.file, 'work', notes(local)).outcome, 'pass');
+  } finally { f.dispose(); }
+});

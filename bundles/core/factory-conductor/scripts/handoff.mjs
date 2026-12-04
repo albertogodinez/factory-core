@@ -58,3 +58,19 @@ export function branchBlocker(state, phase, notes) {
   if (!current || current === branch) return null;
   return `the worktree is on ${current} but state.branch is ${branch ?? 'unset'}: hand over branch: "${current}"`;
 }
+
+// A work or deploy pass hands over a head the PR has: origin/<branch> as this clone last saw it
+// (no fetch here) is head_sha. Behind means unpushed; elsewhere means the head moved outside the run.
+export function pushedBlocker(state, phase, notes) {
+  if (notes.outcome !== 'pass' || !['work', 'deploy'].includes(phase)) return null;
+  const head = notes.handoff?.head_sha ?? state.head_sha;
+  const branch = notes.handoff?.branch ?? state.branch;
+  const git = (...args) => spawnSync('git', ['-C', state.worktree, ...args], { encoding: 'utf8' });
+  if (!head || !branch || git('remote', 'get-url', 'origin').status !== 0) return null;
+  const remote = git('rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`);
+  if (remote.status !== 0) return `origin/${branch} doesn't exist: push ${branch} before you end`;
+  const at = remote.stdout.trim();
+  const local = git('rev-parse', '--verify', '--quiet', `${head}^{commit}`).stdout.trim();
+  if (at === local) return null;
+  return `origin/${branch} is at ${at.slice(0, 12)}, not head_sha ${head.slice(0, 12)}: push it, or git fetch origin ${branch} and reconcile a head that moved outside this run`;
+}

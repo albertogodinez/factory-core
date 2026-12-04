@@ -41,7 +41,7 @@ import { launchFor, afterLaunch, closeSession, liveTags, pickLauncher, pickAgent
 import { contextBudget, measure, readSessionReceipt } from './usage.mjs';
 import { intakeBlocker, scopeRevision, workBlocker } from './intake.mjs';
 import { compareReceipt, sessionOptions } from './session.mjs';
-import { branchBlocker, passBlocker, reviewBlocker, reviewStale } from './handoff.mjs';
+import { branchBlocker, passBlocker, pushedBlocker, reviewBlocker, reviewStale } from './handoff.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SKILL = dirname(HERE);
@@ -383,7 +383,7 @@ function recordEnd(file, state, phase, notes, at, { env = {}, n } = {}) {
   if (!run) fail(`no open ${phase} run to end`);
   const unproven = passBlocker(state, phase, notes, run);
   if (unproven) fail(`pass refused: ${unproven}`);
-  const forged = reviewBlocker(state, phase, notes) ?? branchBlocker(state, phase, notes);
+  const forged = reviewBlocker(state, phase, notes) ?? branchBlocker(state, phase, notes) ?? pushedBlocker(state, phase, notes);
   if (forged) fail(`handoff refused: ${forged}`);
   if (phase === 'intake' && notes.outcome === 'pass' && Object.hasOwn(state, 'intake')) {
     const next = { ...state, ...notes.handoff };
