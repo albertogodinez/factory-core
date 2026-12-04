@@ -80,3 +80,9 @@ test('apply skips a locked map reached through an installed worktree link', asyn
     assert.equal(readFileSync(file, 'utf8'), pending);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('a project scan covers the installed maps and the ticket drafts under stateRoot', async () => {
+  const { mapDirs } = await import('./clear-pending-prs.mjs');
+  assert.deepEqual(mapDirs({ project: { root: '/r/app' }, stateRoot: '/s/wt' }), ['/r/app/.agents/skills', '/s/wt/feature-map']);
+  assert.deepEqual(mapDirs({ project: { root: '/r/app' } }), ['/r/app/.agents/skills']);
+});

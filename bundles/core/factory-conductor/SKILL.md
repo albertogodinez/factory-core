@@ -17,7 +17,7 @@ Why: one long session carries everything forward, so context only ever grows. Pl
 | intake | Ticket to plan | tracker adapter, `factory-plan-create`, `factory-feature-map` (read, seed, replay) | `plan`, `feature_entry` |
 | work | Build and prove it | `factory-dev-slot`, a browser subagent driven by `feature_entry`, `principle-prove-it-works` | `head_sha`, fixed findings; driving steps added to `feature_entry` |
 | review (opt-in) | One fresh review of one commit range | `factory-review` (its "Rounds" section) | `reviewed_range`, `findings` |
-| deploy | Open the PR | `factory-pr-create`, `factory-feature-map` (update, commit now) | `pr`, `ci` |
+| deploy | Open the PR | `factory-pr-create`, `factory-feature-map` (update; a bundled map queues to its source) | `pr`, `ci` |
 | ci-monitor (opt-in) | Watch CI and comments until merged | `factory-pr-ci-monitor` (its "Under the conductor" section) | `ci`, `findings` |
 | close | Clean up and learn, once | `factory-feature-map` (after-merge check), `factory-teardown`, `factory-reflect` | nothing |
 

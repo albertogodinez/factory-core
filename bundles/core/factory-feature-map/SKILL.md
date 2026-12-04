@@ -78,7 +78,7 @@ Run it before the final push of any PR in a mapped repo. The default check resol
 node .agents/skills/factory-feature-map/scripts/clear-pending-prs.mjs --pr <PR URL> [--apply]
 ```
 
-Removes `pending_pr` from entries whose PR merged, and flags one whose PR closed unmerged. It reads PR state with `gh`, so it never runs as a pre-commit check. Without `--apply` it reports only. Commit tracked changes. An ignored, repo-owned map stays local.
+Removes `pending_pr` from entries whose PR merged, and flags one whose PR closed unmerged. It scans the project's maps and the ticket drafts under `<stateRoot>/feature-map/`. It reads PR state with `gh`, so it never runs as a pre-commit check. Without `--apply` it reports only. Commit tracked changes. An ignored, repo-owned map stays local.
 
 The script skips bundle-owned installs, including Git-ignored or linked copies, and prints the source. Queue the cleanup as a `fact` with a draft patch from the consumer. In the source repo, pass `--skills-dir <bundle dir>`, commit the reviewed edit, and refresh consumers with `factory update`.
 

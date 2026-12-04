@@ -11,7 +11,8 @@ Then, either way:
 
 1. If the project has a feature map (`factory-feature-map`), find the entry this ticket changes and hand it over as `feature_entry`. Every later phase gets it in its prompt. Without it, work drives the app from scratch.
    - **The map is this repo's own** (not in `.agents/factory-metadata/skills-lock.json`): `feature_entry` is the entry's file. With no entry, write one with `status: in-progress`.
-   - **The map came from a bundle:** you can't edit it here. Copy the entry, or write a new one with `status: in-progress`, to `<stateRoot>/feature-map/<map name>/features/<id>.md` (`stateRoot` from `factory-context`), and hand over that path. Deploy sends it to the map's source.
+   - **The map came from a bundle:** you can't edit it here. Copy the entry, or write a new one with `status: in-progress`, to `<stateRoot>/feature-map/<map skill>/features/<id>.md`, and hand over that path. `stateRoot` is `node .agents/skills/factory-context/scripts/resolve.mjs --field stateRoot` run in this ticket's worktree; each ticket has its own, so never write a draft under another's. Deploy sends it to the map's source.
+   - **No entry applies:** say so in the notes summary (`feature map: no impact, <why>`, or `feature map: none` when the project has no map). Don't end `pass` with neither a `feature_entry` nor that line.
    - Before the plan relies on its driving steps, replay the first two or three.
 2. Compare each requested item with trunk, active PRs and tickets. Trace relevant triggers and inputs to their owners. Put corrections that belong in active work there as a proposed route. Split out owner decisions and prerequisites from the slice this ticket can deliver. Each open question names the decision and who makes it.
 3. Save the plan path and proposal in state with `set plan=<path> intake=<JSON>` before requesting scope approval. One proposal could look like this.

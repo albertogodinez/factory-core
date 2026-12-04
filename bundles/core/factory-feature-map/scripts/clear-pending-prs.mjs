@@ -4,8 +4,10 @@
 //
 //   node clear-pending-prs.mjs [--pr <url>] [--cwd <dir> | --skills-dir <dir>] [--apply]
 //
-// --skills-dir scans a directory of skills instead of the project's .agents/skills: a bundle
-// source, where a map installed in other repos is edited.
+// Without --skills-dir it scans the project's .agents/skills and the ticket drafts under
+// <stateRoot>/feature-map (a bundled map's entry, written there by the conductor's intake).
+// --skills-dir scans a directory of skills instead: a bundle source, where a map installed in
+// other repos is edited.
 //
 // Without --apply it reports what it would do. Per entry:
 //   MERGED  -> remove the pending_pr line (with --apply)
@@ -33,6 +35,11 @@ export function pendingPrOf(text) {
 export function withoutPendingPr(text) {
   const end = text.indexOf('\n---', 3);
   return text.slice(0, end + 1).replace(LINE, '') + text.slice(end + 1);
+}
+
+/** The directories a project scan reads: installed maps, then ticket drafts under stateRoot. */
+export function mapDirs(ctx) {
+  return [join(ctx.project.root, '.agents/skills'), ...(ctx.stateRoot ? [join(ctx.stateRoot, 'feature-map')] : [])];
 }
 
 export function entries(skills) {
@@ -101,18 +108,19 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     console.error('usage: clear-pending-prs.mjs [--pr <url>] [--cwd <dir> | --skills-dir <dir>] [--apply]');
     process.exit(2);
   }
-  let root, skills = value('--skills-dir');
-  if (skills) root = skills;
+  let root, dirs = value('--skills-dir') ? [value('--skills-dir')] : undefined;
+  if (dirs) root = dirs[0];
   else {
     try {
-      root = resolveContext({ cwd: value('--cwd') ?? process.cwd() }).project.root;
+      const ctx = resolveContext({ cwd: value('--cwd') ?? process.cwd() });
+      root = ctx.project.root;
+      dirs = mapDirs(ctx);
     } catch (error) {
       console.error(`clear-pending-prs: ${error.message}`);
       process.exit(2);
     }
-    skills = join(root, '.agents/skills');
   }
-  const pending = entries(skills).map((file) => ({ file, text: readFileSync(file, 'utf8') }))
+  const pending = dirs.flatMap(entries).map((file) => ({ file, text: readFileSync(file, 'utf8') }))
     .map((e) => ({ ...e, url: pendingPrOf(e.text) }))
     .filter((e) => e.url && (!only || e.url === only));
   if (!pending.length) console.log(`no entry has pending_pr${only ? ` ${only}` : ''}`);
