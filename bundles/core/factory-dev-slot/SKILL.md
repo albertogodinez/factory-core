@@ -19,6 +19,7 @@ node .agents/skills/factory-dev-slot/scripts/slot.mjs up
    ```json
    {"app":"my-site","port":14321,"baseUrl":"http://localhost:14321","url":"http://localhost:14321/","session":"my-site-main", ...}
    ```
+   To wait on a slot that is already up (after `--no-wait`, a restart, or a reinstall), run `slot wait-ready [--timeout S]` (default 300 s), never a hand-written curl loop. It exits 4 with the log tail as soon as the container stops, or at the timeout.
 2. **Point every browser step at it.** Use the printed `baseUrl` and `session`. `eval "$(node .../slot.mjs env)"` exports `DEV_SLOT_BASE_URL` and `DEV_SLOT_SESSION` (names an app config can change, see `env`). Each Bash tool call is a fresh shell, so repeat the `eval` in every call that needs them.
 3. **Prove ownership before you report a result:** `slot check` exits 0 only when the slot's port (or `--url URL`) is served by this worktree. Exit 9 names the worktree that is actually serving it; anything you saw there is someone else's code.
 4. **Done:** `slot down` removes the container and keeps its `node_modules` volume; `--purge` drops the volume too. Stop your slot when the task ends. A server you started outside a slot stops by its own PID (see below). A slot you forget is reaped after `idleMinutes`.
@@ -115,7 +116,7 @@ Stop that server by its PID, proven yours: `lsof -tiTCP:<port> -sTCP:LISTEN`, th
 | 0 | Done | Use the printed JSON |
 | 1 | Bad usage, not in a git worktree, no app config, or a missing or invalid env profile | Fix the call, the app config or `adapters.envProfile` |
 | 2 | Docker not running, build failed, or no free port in `portRange` | Start Docker; read the build error (a profile's `hints.buildFailed` is appended) |
-| 4 | Container exited or never became ready | Read the log tail it printed; `docker logs <container>` |
+| 4 | Container exited or never became ready (`up` or `wait-ready`) | Read the log tail it printed; `slot down` and `slot up` once; a second failure is a blocker to report with the log |
 | 8 | No running slot / nothing listening | `slot up` |
 | 9 | The port is served by another worktree | Use your own slot; never validate there |
 | 10 | `up` timed out in the memory queue, or `host` timed out | Ask the user: a slot to stop, more Docker memory, or a longer `--timeout` |

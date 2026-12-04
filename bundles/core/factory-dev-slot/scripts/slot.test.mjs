@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,43 @@ const tmp = () => mkdtempSync(join(tmpdir(), 'dev-slot-'));
 const write = (file, data) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); };
 
 const MAIN = '/r/my-app';
+
+// wait-ready against a fake `docker` on PATH: the slot's container state comes from FAKE_STATUS.
+function waitReady(status, args = []) {
+  const dir = tmp();
+  const wt = join(dir, 'app');
+  mkdirSync(wt);
+  execFileSync('git', ['init', '-q'], { cwd: wt });
+  const top = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: wt, encoding: 'utf8' }).trim();
+  const state = join(dir, 'slots');
+  write(join(wt, '.agents/factory-metadata/dev-slot.json'), { name: 'app', image: 'node:24', containerPort: 3000, healthPath: '/', portRange: [14000, 14010], memoryGiB: 1, scheme: 'http' });
+  write(join(dir, 'inspect.json'), status ? [{ Name: '/slot-app-main', Created: '2026-01-01T00:00:00Z',
+    Config: { Labels: { 'toolkit.dev-slot.app': 'app', 'toolkit.dev-slot.worktree': top, 'toolkit.dev-slot.slug': 'main', 'toolkit.dev-slot.state': state } },
+    State: { Status: status, StartedAt: '2026-01-01T00:00:00Z' }, HostConfig: { PortBindings: { '3000/tcp': [{ HostPort: '1' }] } } }] : []);
+  const bin = join(dir, 'bin');
+  write(join(bin, 'docker'), `#!/bin/sh\ncase "$1" in\n info) echo 27;;\n ps) [ -n "$FAKE_STATUS" ] && echo abc;;\n inspect) if [ "$2" = "-f" ]; then echo "$FAKE_STATUS"; else cat "${join(dir, 'inspect.json')}"; fi;;\n logs) echo "server crashed: EADDRINUSE";;\nesac\n`);
+  chmodSync(join(bin, 'docker'), 0o755);
+  return spawnSync(process.execPath, [join(HERE, 'slot.mjs'), 'wait-ready', ...args], { cwd: wt, encoding: 'utf8',
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DEV_SLOT_STATE: state, FAKE_STATUS: status ?? '' } });
+}
+
+test('wait-ready exits 8 when this worktree has no slot', () => {
+  const r = waitReady(undefined);
+  assert.equal(r.status, 8, r.stderr);
+});
+
+test('wait-ready exits 4 with the log tail when the container is not running, instead of polling', () => {
+  const r = waitReady('exited');
+  assert.equal(r.status, 4, r.stderr);
+  assert.match(r.stderr, /EADDRINUSE/);
+});
+
+test('wait-ready exits 4 at its timeout and says what to do next', () => {
+  const r = waitReady('running', ['--timeout', '1']);
+  assert.equal(r.status, 4, r.stderr);
+  assert.match(r.stderr, /not ready after 1s/);
+  assert.match(r.stderr, /slot down/);
+});
 
 test('a worktree slug drops .worktrees/ and joins the rest with dashes', () => {
   assert.equal(slugFor(`${MAIN}/.worktrees/fix/scrollbar-styling`, MAIN), 'fix-scrollbar-styling');

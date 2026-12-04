@@ -9,6 +9,7 @@
 //   up    [--no-wait] [--rebuild] [--force] [--timeout S]  start (or reuse) this worktree's slot
 //   url | env | list | down [--all] [--purge] | gc [--dry-run]
 //   check [--url URL]       exit 0 only if URL is served by this worktree
+//   wait-ready [--timeout S]  wait (default 300 s) for the running slot's health path; exit 4 if it exited or timed out
 //   host  [--release] [--timeout S]  no Docker: wait for the app's own port, then hold its lock
 // App config: <project>/.agents/factory-metadata/dev-slot.json or an installed companion's apps/<app>.json, shape
 // ../schemas/app.schema.json. app defaults to the project name from factory-context.
@@ -360,7 +361,7 @@ async function waitReady(app, slot, timeoutS) {
     }
     await sleep(5000);
   }
-  die(EXIT.notReady, `${url} not ready after ${timeoutS}s; check docker logs ${slot.container}`);
+  die(EXIT.notReady, `${url} not ready after ${timeoutS}s; read docker logs ${slot.container}, then slot down and slot up once; if it fails again, stop and report the log`);
 }
 
 async function up(app, { worktree, main }, flags, profile) {
@@ -457,7 +458,7 @@ export function projectContext(dir) {
 
 async function main() {
   const { cmd, app: appArg, flags } = parseArgs(process.argv.slice(2));
-  const cmds = ['up', 'url', 'env', 'list', 'down', 'gc', 'check', 'host'];
+  const cmds = ['up', 'url', 'env', 'list', 'down', 'gc', 'check', 'host', 'wait-ready'];
   if (!cmds.includes(cmd)) die(EXIT.usage, `usage: slot.mjs <${cmds.join('|')}> [app] [--worktree DIR]`);
   const wt = resolveWorktree(flags.worktree ?? process.cwd());
   const ctx = projectContext(wt.worktree);
@@ -493,8 +494,17 @@ async function main() {
     return;
   }
   const slot = mine(app, wt.worktree);
+  if (cmd === 'wait-ready' && slot && slot.status !== 'running') {
+    process.stderr.write(tryRun('docker', ['logs', '--tail', '30', slot.container]) ?? '');
+    die(EXIT.notReady, `${slot.container} is ${slot.status}; see the log above`);
+  }
   if (!slot || slot.status !== 'running') die(EXIT.none, `no running slot for ${wt.worktree}; run: slot.mjs up`);
   touch(slot.container);
+  if (cmd === 'wait-ready') {
+    await waitReady(app, slot, Number(flags.timeout ?? 300));
+    touch(slot.container);
+    return console.log(JSON.stringify(describe(app, slot)));
+  }
   const d = describe(app, slot);
   if (cmd === 'url') console.log(d.baseUrl);
   else console.log(envLine(app, d));
