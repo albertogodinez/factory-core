@@ -126,6 +126,7 @@
                 "outcome": { "enum": ["pass", "fail", "blocked", "killed"] },
                 "model": { "type": "string", "description": "The model the run ran on, when end measured it from the session log." },
                 "notes": { "type": "string" },
+                "require": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Checks launch --require gave the run: its pass must record each as passed." },
                 "settings": { "$ref": "#/$defs/sessionSettings" },
                 "receipt": {
                   "type": "object",

@@ -51,7 +51,7 @@ test('a phase run hands over only through its notes', () => {
     const r = start(f.file, 'work', '2026-01-01T00:00:00.000Z');
     assert.deepEqual([r.n, r.tag, r.title], [1, `conductor:${load(f.file).slug}:work:1`, 'PROJ-1 · work']);
     assert.throws(() => start(f.file, 'review'), /work is still running/);
-    const out = end(f.file, 'work', { phase: 'work', outcome: 'pass', metrics: { turns: 40, peak_ctx: 120000 },
+    const out = end(f.file, 'work', { phase: 'work', outcome: 'pass', live: 'skipped: 4: no UI', metrics: { turns: 40, peak_ctx: 120000 },
       handoff: { head_sha: 'abcdef0123', test_cmd: 'npm test', findings: [{ id: 'F1', summary: 'x', status: 'open' }] } }, '2026-01-01T00:10:00.000Z');
     assert.equal(out.n, 1);
     const s = load(f.file);
@@ -158,7 +158,7 @@ test('a run with no session log of its own keeps its self-report, marked as such
   const f = fixture(); try {
     start(f.file, 'work', '2026-01-01T00:00:00.000Z');
     const env = sessionLog(f.root, 'OLD', '2025-12-31T20:00:00.000Z'); // started hours before the run: not this run's
-    end(f.file, 'work', { phase: 'work', outcome: 'pass', metrics: { turns: 7, source: 'measured' } }, '2026-01-01T00:10:00.000Z', { env });
+    end(f.file, 'work', { phase: 'work', outcome: 'pass', live: 'skipped: 4: no UI', metrics: { turns: 7, source: 'measured' } }, '2026-01-01T00:10:00.000Z', { env });
     const run = load(f.file).phases.work.runs[0];
     assert.equal(run.model, undefined);
     assert.deepEqual(JSON.parse(readFileSync(run.notes, 'utf8')).metrics, { turns: 7, source: 'self' });
@@ -233,7 +233,7 @@ test('existing tickets default to work and deploy with review and monitoring ind
     delete legacy.automation;
     writeFileSync(f.file, JSON.stringify(legacy));
     start(f.file, 'work');
-    end(f.file, 'work', { phase: 'work', outcome: 'pass' });
+    end(f.file, 'work', { phase: 'work', outcome: 'pass', live: 'skipped: 4: no UI' });
     assert.match(status(load(f.file)), /review=off ci-monitor=off/);
     assert.throws(() => launch(f.file, 'review', { env: f.env }), /review is opt-in/);
     start(f.file, 'deploy');
@@ -263,7 +263,7 @@ test('with a launcher, the session is tagged and titled for the phase', () => {
     assert.ok(r.command.includes(`t=conductor:${load(f.file).slug}:work:1`));
     assert.match(r.command, new RegExp(`--cwd ${f.worktree.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
     assert.match(r.after, /--title 'PROJ-1 · work'/);
-    end(f.file, 'work', { phase: 'work', outcome: 'pass' });
+    end(f.file, 'work', { phase: 'work', outcome: 'pass', live: 'skipped: 4: no UI' });
     set(f.file, ['automation.review=true']);
     writeFileSync(join(lp, 'launcher.json'), JSON.stringify({ argv: ['term', '{name}', '{prompt}'], name: ['--label', 'role={role}', '--label', 'what={what}'] }));
     assert.ok(!launch(f.file, 'review', { task: 'a long task the conductor wrote', env: f.env }).command.includes('--label'), 'no --what: no name labels');
@@ -331,7 +331,7 @@ test('launch timings are opt-in and exact liveness works with both launcher prot
     writeFileSync(join(f.env.FACTORY_HOME, 'config.json'), JSON.stringify({ adapters: { sessionLauncher: 'fake-launcher' } }));
     const plain = launch(f.file, 'work', { env: f.env });
     assert.equal(plain.timing_ms, undefined);
-    end(f.file, 'work', { phase: 'work', outcome: 'pass' });
+    end(f.file, 'work', { phase: 'work', outcome: 'pass', live: 'skipped: 4: no UI' });
     const r = launch(f.file, 'work', { run: true, timing: true, env: f.env });
     assert.equal(r.opened, true);
     assert.deepEqual(Object.keys(r.timing_ms), ['prepare', 'process_start', 'tab_registration']);
@@ -463,7 +463,7 @@ test('launch pins the selected harness and approval for intake, replacement and 
     end(f.file, 'intake', { phase: 'intake', outcome: 'pass' });
     const work = launch(f.file, 'work', { env, model: 'worker-small', effort: 'low' });
     assert.match(work.command, /codex --model worker-small -c 'model_reasoning_effort="low"' --approve-for-me/);
-    end(f.file, 'work', { phase: 'work', outcome: 'pass' });
+    end(f.file, 'work', { phase: 'work', outcome: 'pass', live: 'skipped: 4: no UI' });
     const deploy = launch(f.file, 'deploy', { env });
     assert.match(deploy.command, /-- codex --approve-for-me /);
     assert.doesNotMatch(deploy.command, /--model /);
@@ -550,7 +550,7 @@ test('wait rechecks after an exit signal and sends cleanup only the handed-off t
     const closed = join(f.root, 'closed');
     const cli = new URL('./state.mjs', import.meta.url).pathname;
     const notes = join(f.root, 'handoff.json');
-    writeFileSync(notes, JSON.stringify({ phase: 'work', outcome: 'pass' }));
+    writeFileSync(notes, JSON.stringify({ phase: 'work', outcome: 'pass', live: 'skipped: 4: no UI' }));
     writeFileSync(join(path, 'live.mjs'), `
       import { execFileSync } from 'node:child_process';
       execFileSync(process.execPath, ${JSON.stringify([cli, 'end', '--state', f.file, 'work', '--run-number', String(r.n), '--notes', notes])});

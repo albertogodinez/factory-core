@@ -41,6 +41,21 @@
     "misses": { "type": "array", "items": { "type": "string" }, "description": "Something an earlier phase should have caught." },
     "question": { "type": "string", "description": "With outcome blocked: the one decision the conductor or user must make." },
     "evidence": { "type": "array", "items": { "type": "string" }, "description": "Pointers: a commit, PR thread, file:line, transcript path and grep words." },
+    "checks": {
+      "type": "array",
+      "description": "Each acceptance item and required check the run was given, and what became of it. A pass needs every required check passed and none failed.",
+      "items": {
+        "type": "object",
+        "required": ["item", "result", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "item": { "type": "string", "minLength": 1, "description": "The check as the plan or launch --require words it." },
+          "result": { "enum": ["pass", "fail", "skipped"] },
+          "evidence": { "type": "string", "minLength": 1, "description": "A pointer to the run of it (artifact path, command, commit), or why it was skipped." }
+        }
+      }
+    },
+    "live": { "type": "string", "minLength": 1, "description": "Work: the artifact path from driving the running app, or \"skipped: <step>: <reason>\". A network payload alone is not the running app." },
     "handoff": {
       "type": "object",
       "description": "Fields this phase sets in state.json for the next one.",

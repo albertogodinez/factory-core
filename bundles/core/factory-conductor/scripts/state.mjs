@@ -13,7 +13,8 @@
 //   intake-revision --state <file>
 //   intake-check --state <file> filing|work
 //   launch --state <file> <phase|conductor> [--task text] [--what words] [--model id] [--effort level] [--run] [--timing]
-//                                                 (start + the session to open it in; --run opens it)
+//          [--require check ...]                  (start + the session to open it in; --run opens it)
+//                                                 --require: a check the run's pass must record as passed
 //                                                 --what: a few words naming the run ("fix page-view reset");
 //                                                 the session's name where the launcher shows it
 //   receipt --state <file> <phase|conductor> --run-number <n>
@@ -40,6 +41,7 @@ import { launchFor, afterLaunch, closeSession, liveTags, pickLauncher, pickAgent
 import { contextBudget, measure, readSessionReceipt } from './usage.mjs';
 import { intakeBlocker, scopeRevision, workBlocker } from './intake.mjs';
 import { compareReceipt, sessionOptions } from './session.mjs';
+import { passBlocker } from './handoff.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SKILL = dirname(HERE);
@@ -182,11 +184,11 @@ function runDescription(state, phase, what) {
     what: desc, title: desc || `${label(state)} · ${phase}${n > 1 ? ` ${n}` : ''}` };
 }
 
-function recordStart(file, state, run, at, { settings, launcher } = {}) {
+function recordStart(file, state, run, at, { settings, launcher, require } = {}) {
   const { phase } = run;
   const runs = (state.phases[phase] ??= { runs: [] }).runs;
   runs.push({ n: run.n, started: at, tag: run.tag, role: run.role, ...(run.what && { what: run.what }),
-    ...(settings && { settings }), ...(launcher && { launcher }) });
+    ...(settings && { settings }), ...(launcher && { launcher }), ...(require?.length && { require }) });
   if (phase !== 'conductor') {
     state.phase = phase;
     state.blocked = null;
@@ -229,7 +231,7 @@ function launcherSetup(state, env) {
 
 // Start a phase run and say how to open it: in its own launcher session (a terminal tab named by --what,
 // such as "CI on #1029", else "<ticket> · <phase>") when the machine has a launcher, else as a subagent of the conductor.
-export function launch(file, phase, { task, what, model, effort, run = false, timing = false, env = process.env } = {}) {
+export function launch(file, phase, { task, what, model, effort, require = [], run = false, timing = false, env = process.env } = {}) {
   let started = performance.now();
   const timing_ms = {};
   const mark = (stage) => {
@@ -251,6 +253,7 @@ export function launch(file, phase, { task, what, model, effort, run = false, ti
     const base = conductor
       ? { path: join(SKILL, 'SKILL.md'), prompt: `Read ${join(SKILL, 'SKILL.md')} and adopt this conductor state: ${file}. Conductor session: ${n}. Check status and live sessions before dispatching.${task ? ` Task: ${task}` : ''}` }
       : phasePrompt(state, phase, file, n, task);
+    if (require.length) base.prompt += ` Required checks: ${require.map((c) => JSON.stringify(c)).join('; ')}. Record each in the notes' checks.`;
     const explicit = conductor || options.argv.length > 0 || Boolean(state.session?.harness && state.session.harness !== sessionAgent(env));
     const prompt = explicit || launcher
       ? `${base.prompt} At startup run \`node ${sh(join(HERE, 'state.mjs'))} receipt --state ${sh(file)} ${phase} --run-number ${n}\`. Report a settings mismatch before proceeding.`
@@ -260,7 +263,7 @@ export function launch(file, phase, { task, what, model, effort, run = false, ti
     const freshSession = l.via !== 'print' || explicit;
     if (freshSession) state.session = { ...state.session, harness: agent.name };
     const r = recordStart(file, state, runInfo, at, {
-      settings: freshSession ? options.requested : undefined, launcher: l.via !== 'print' ? launcher : undefined });
+      settings: freshSession ? options.requested : undefined, launcher: l.via !== 'print' ? launcher : undefined, require });
     return { r, path: base.path, prompt: freshSession ? prompt : base.prompt, launcher, skillsDirs, l, manual: explicit };
   });
   mark('prepare');
@@ -378,6 +381,8 @@ function recordEnd(file, state, phase, notes, at, { env = {}, n } = {}) {
   if (notes.outcome === 'blocked' && !notes.question) fail('a blocked phase names its question');
   const run = state.phases[phase]?.runs.find((r) => !r.ended && (n === undefined || r.n === n));
   if (!run) fail(`no open ${phase} run to end`);
+  const unproven = passBlocker(state, phase, notes, run);
+  if (unproven) fail(`pass refused: ${unproven}`);
   if (phase === 'intake' && notes.outcome === 'pass' && Object.hasOwn(state, 'intake')) {
     const next = { ...state, ...notes.handoff };
     const blocker = intakeBlocker(next, 'completion');
@@ -463,7 +468,7 @@ function args(argv) {
   const o = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a.startsWith('--')) { const k = a.slice(2); const v = argv[i + 1]; if (v === undefined || v.startsWith('--')) o[k] = true; else { o[k] = v; i++; } }
+    if (a.startsWith('--')) { const k = a.slice(2); const v = argv[i + 1]; if (v === undefined || v.startsWith('--')) o[k] = true; else { o[k] = k === 'require' ? [...(o[k] ?? []), v] : v; i++; } }
     else o._.push(a);
   }
   return o;
@@ -495,7 +500,9 @@ export function main(argv, env = process.env) {
     }
     case 'set': return { status: status(set(need(), o._)) };
     case 'start': return start(need(), o._[0], now(), { what: o.what });
-    case 'launch': return launch(need(), o._[0], { task: o.task, what: o.what, model: o.model, effort: o.effort, run: !!o.run, timing: !!o.timing, env });
+    case 'launch':
+      if (o.require === true) fail('--require needs a check');
+      return launch(need(), o._[0], { task: o.task, what: o.what, model: o.model, effort: o.effort, require: o.require, run: !!o.run, timing: !!o.timing, env });
     case 'receipt': {
       const n = Number(o['run-number']);
       if (o['run-number'] === true || !Number.isSafeInteger(n) || n < 1) fail('receipt needs a positive --run-number');
