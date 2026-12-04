@@ -42,6 +42,7 @@ import { contextBudget, measure, readSessionReceipt } from './usage.mjs';
 import { intakeBlocker, scopeRevision, workBlocker } from './intake.mjs';
 import { compareReceipt, sessionOptions } from './session.mjs';
 import { branchBlocker, passBlocker, pushedBlocker, reviewBlocker, reviewStale } from './handoff.mjs';
+import { missingInstall } from '../../factory-dev-slot/scripts/preflight.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SKILL = dirname(HERE);
@@ -229,6 +230,22 @@ function launcherSetup(state, env) {
   return { launcher: pickLauncher(repoAdapters, machine), agent: pickAgent(machine, { repoAdapters: selected, env }), skillsDirs };
 }
 
+// A phase's commands run `.agents/skills/...` in the ticket's worktree, and a new worktree of a local
+// install has none until `factory link`. Fail before the session starts instead of in its first command.
+function missingSkills(worktree, env) {
+  if (existsSync(join(worktree, '.agents', 'skills', 'factory-conductor', 'SKILL.md'))) return null;
+  const core = readJson(join(factoryHome(env), 'installs.json'), {}).sources?.core;
+  const cli = core && join(core, '..', '..', 'bin', 'factory.mjs');
+  const link = `${cli && existsSync(cli) ? `node ${sh(cli)}` : 'factory'} link --to ${sh(worktree)}`;
+  return `${worktree} has no factory skills in .agents/skills: run \`${link}\`, then launch again`;
+}
+
+// What a phase would trip on first in a fresh worktree but can fix itself: dependencies not installed yet.
+function launchWarning(worktree) {
+  const install = missingInstall(worktree);
+  return install ? `no node_modules in ${worktree}: the phase runs \`${install}\` before building` : null;
+}
+
 // Start a phase run and say how to open it: in its own launcher session (a terminal tab named by --what,
 // such as "CI on #1029", else "<ticket> · <phase>") when the machine has a launcher, else as a subagent of the conductor.
 export function launch(file, phase, { task, what, model, effort, require = [], run = false, timing = false, env = process.env } = {}) {
@@ -241,8 +258,10 @@ export function launch(file, phase, { task, what, model, effort, require = [], r
     started = at;
   };
   const conductor = phase === 'conductor';
-  const { r, path, prompt, launcher, skillsDirs, l, manual } = edit(file, (state) => {
+  const { r, path, prompt, launcher, skillsDirs, l, manual, warning } = edit(file, (state) => {
     checkStart(state, phase);
+    const unlinked = missingSkills(state.worktree, env);
+    if (unlinked) fail(unlinked);
     const at = now();
     const { launcher, agent, skillsDirs } = launcherSetup(state, env);
     let options;
@@ -264,10 +283,11 @@ export function launch(file, phase, { task, what, model, effort, require = [], r
     if (freshSession) state.session = { ...state.session, harness: agent.name };
     const r = recordStart(file, state, runInfo, at, {
       settings: freshSession ? options.requested : undefined, launcher: l.via !== 'print' ? launcher : undefined, require });
-    return { r, path: base.path, prompt: freshSession ? prompt : base.prompt, launcher, skillsDirs, l, manual: explicit };
+    return { r, path: base.path, prompt: freshSession ? prompt : base.prompt, launcher, skillsDirs, l, manual: explicit,
+      warning: launchWarning(state.worktree) };
   });
   mark('prepare');
-  const result = { ...r, via: l.via, prompt, promptFile: path, ...(timing ? { timing_ms } : {}) };
+  const result = { ...r, via: l.via, prompt, promptFile: path, ...(warning ? { warning } : {}), ...(timing ? { timing_ms } : {}) };
   if (l.via === 'print') return { ...result, via: manual ? 'manual' : 'subagent',
     ...(manual ? { command: l.command } : {}), ...(l.note ? { note: l.note } : {}) };
   const out = { ...result, command: l.command };

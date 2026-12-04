@@ -10,7 +10,8 @@ import { init, load, set, start, end, kill, launch, main } from './state.mjs';
 const fixture = () => {
   const root = mkdtempSync(join(tmpdir(), 'factory-conductor-handoff-'));
   const worktree = join(root, 'wt');
-  mkdirSync(worktree);
+  mkdirSync(join(worktree, '.agents', 'skills', 'factory-conductor'), { recursive: true });
+  writeFileSync(join(worktree, '.agents', 'skills', 'factory-conductor', 'SKILL.md'), '');
   const home = join(root, 'home');
   mkdirSync(home);
   const r = init({ worktree, ticket: 'PROJ-1', stateRoot: join(root, 'state', 'PROJ-1-thing') });

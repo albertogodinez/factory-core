@@ -6,11 +6,18 @@ import { join } from 'node:path';
 import { git, makeRepo } from '../../../../tests/fixtures/make.mjs';
 import { init, load, set, start, end, kill, status, digest, launch, live, waitForRun, describe, phasePrompt, main, StateError } from './state.mjs';
 
+// A worktree with the factory skills installed, as `factory link` leaves it.
+const linkSkills = (worktree) => {
+  mkdirSync(join(worktree, '.agents', 'skills', 'factory-conductor'), { recursive: true });
+  writeFileSync(join(worktree, '.agents', 'skills', 'factory-conductor', 'SKILL.md'), '');
+};
+
 // Most state-machine tests exercise established tickets that can start work directly.
 const fixture = ({ legacy = true } = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'factory-conductor-test-'));
   const worktree = join(root, 'wt');
   mkdirSync(worktree);
+  linkSkills(worktree);
   const home = join(root, 'home');
   mkdirSync(home);
   const r = init({ worktree, ticket: 'PROJ-1', stateRoot: join(root, 'state', 'PROJ-1-thing') });
@@ -218,6 +225,23 @@ test('a recipe phase prompt replaces the default one', () => {
   } finally { f.dispose(); }
 });
 
+test('launch refuses a worktree without the factory skills and names the link command; warns on missing node_modules', () => {
+  const f = fixture(); try {
+    const core = join(f.root, 'src', 'bundles', 'core');
+    mkdirSync(join(f.root, 'src', 'bin'), { recursive: true });
+    writeFileSync(join(f.root, 'src', 'bin', 'factory.mjs'), '');
+    writeFileSync(join(f.env.FACTORY_HOME, 'installs.json'), JSON.stringify({ sources: { core } }));
+    rmSync(join(f.worktree, '.agents'), { recursive: true });
+    assert.throws(() => launch(f.file, 'work', { env: f.env }),
+      (e) => e.message.includes(`link --to ${f.worktree}`) && e.message.includes(join(f.root, 'src', 'bin', 'factory.mjs')));
+    assert.equal(load(f.file).phase, null, 'no run recorded');
+    linkSkills(f.worktree);
+    writeFileSync(join(f.worktree, 'package.json'), '{"dependencies":{"x":"1"}}');
+    writeFileSync(join(f.worktree, 'package-lock.json'), '{}');
+    assert.match(launch(f.file, 'work', { env: f.env }).warning, /no node_modules .*npm ci/);
+  } finally { f.dispose(); }
+});
+
 test('with no launcher a phase runs as a subagent, with the prompt to give it', () => {
   const f = fixture(); try {
     const r = launch(f.file, 'intake', { env: f.env });
@@ -287,6 +311,7 @@ test('a linked worktree without its own project.json keeps the main checkout\'s 
     }));
     const wt = join(f.root, 'proj-wt');
     git(main, 'worktree', 'add', '-q', '-b', 'feat', wt);
+    linkSkills(wt);
     const r = init({ worktree: wt, ticket: 'PROJ-9' });
     assert.deepEqual(r.state.automation, { review: true, ci_monitor: false });
     assert.equal(launch(r.file, 'intake', { env: f.env }).via, 'subagent');

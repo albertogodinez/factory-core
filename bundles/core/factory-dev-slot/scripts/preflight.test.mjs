@@ -46,3 +46,14 @@ test('a HEAD that did not move fails and a moved one passes', () => {
   assert.match(preflight({ dir, head: 'abc', before: 'abc' })[0], /did not happen/);
   assert.deepEqual(preflight({ dir, head: 'def', before: 'abc' }), []);
 });
+
+test('a package.json without node_modules fails and names the lockfile\'s install', () => {
+  const dir = fixture();
+  writeFileSync(join(dir, 'package.json'), '{}');
+  assert.deepEqual(preflight({ dir, nodeVersion: 'v24.0.0' }), [], 'nothing to install');
+  writeFileSync(join(dir, 'package.json'), '{"devDependencies":{"x":"1"}}');
+  writeFileSync(join(dir, 'pnpm-lock.yaml'), '');
+  assert.match(preflight({ dir, nodeVersion: 'v24.0.0' })[0], /no node_modules.*pnpm install --frozen-lockfile/);
+  mkdirSync(join(dir, 'node_modules'));
+  assert.deepEqual(preflight({ dir, nodeVersion: 'v24.0.0' }), []);
+});

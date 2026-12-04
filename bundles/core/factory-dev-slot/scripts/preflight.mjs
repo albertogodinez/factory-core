@@ -5,6 +5,17 @@ import { fileURLToPath } from 'node:url';
 
 const major = (v) => String(v).trim().replace(/^v/, '').split('.')[0];
 
+// The install that fills a fresh worktree's node_modules, from its lockfile; null when it needs none
+// (no package.json, no dependencies, or already installed).
+const LOCKS = [['pnpm-lock.yaml', 'pnpm install --frozen-lockfile'], ['yarn.lock', 'yarn install --frozen-lockfile'],
+  ['bun.lockb', 'bun install --frozen-lockfile'], ['package-lock.json', 'npm ci']];
+export function missingInstall(dir) {
+  let pkg; try { pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')); } catch { return null; }
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  if (!Object.keys(deps).length || existsSync(join(dir, 'node_modules'))) return null;
+  return LOCKS.find(([lock]) => existsSync(join(dir, lock)))?.[1] || 'npm install';
+}
+
 export function preflight({ dir, nodeVersion = process.version, head, before }) {
   const problems = [];
   const nvmrc = join(dir, '.nvmrc');
@@ -14,6 +25,8 @@ export function preflight({ dir, nodeVersion = process.version, head, before }) 
   }
   const modules = join(dir, 'node_modules');
   if (existsSync(modules) && lstatSync(modules).isSymbolicLink()) problems.push('node_modules is a symlink: install into this worktree');
+  const install = missingInstall(dir);
+  if (install) problems.push(`no node_modules in this worktree: run \`${install}\` here`);
   if (before && head === before) problems.push(`HEAD is still ${before}: the commit did not happen, so read the hook output`);
   return problems;
 }

@@ -10,7 +10,7 @@ Finding `stack-resync` means the parent branch moved: merge `origin/<base>` into
 
 A ticket that changes what renders also follows `references/visual-fix.md` in the factory-conductor skill: measure the base first.
 
-0. Bootstrap the worktree before anything else: run `node .agents/skills/factory-dev-slot/scripts/preflight.mjs`. It exits 1 on a symlinked `node_modules` or a Node that misses `.nvmrc`. Never link `node_modules` from the main checkout: it gives false `tsc` and test failures, and each one then reads as unrelated. Run the project's real install in this worktree (frozen lockfile), then `preflight` again.
+0. Bootstrap the worktree before anything else: run `node .agents/skills/factory-dev-slot/scripts/preflight.mjs`. It exits 1 on a missing or symlinked `node_modules` (naming the install to run) or a Node that misses `.nvmrc`. Never link `node_modules` from the main checkout: it gives false `tsc` and test failures, and each one then reads as unrelated. Run the project's real install in this worktree (frozen lockfile), then `preflight` again.
 1. Read the plan. Don't re-research what it already cites.
 2. Implement it. Commit in small steps on the ticket's branch. Before each push run `stack.mjs guard --branch <branch> --owner <slug>` (`factory-stacked-pr`) and stop on exit 1; after it, `stack.mjs event ... pushed --head <sha>`.
 3. Run `test_cmd` and the project's lint and build. A new or changed spec counts as proof only after you break the fix (revert it, or set the old or a wrong value), watch that spec fail, and restore it. Name the break in the notes. A threshold spec that also passes at the wrong value proves nothing.
