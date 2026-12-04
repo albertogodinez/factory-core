@@ -1,6 +1,30 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
+
+// The PATH a launched session starts with. A launcher's terminal gets the launcher's environment, where no
+// shell profile ran, so node is often missing. Put the worktree's .nvmrc node first (from nvm's install
+// dir), else the node running this script. A version nvm should have but doesn't is one message, here.
+export function sessionPath(worktree, { env = process.env, execPath = process.execPath, version = process.version } = {}) {
+  const own = dirname(execPath);
+  let want = null;
+  try { want = readFileSync(join(worktree, '.nvmrc'), 'utf8').trim().replace(/^v/, ''); } catch {}
+  const fits = (v) => v === want || v.startsWith(`${want}.`);
+  let bin = own;
+  // An alias (lts/*, node) is nvm's to resolve: keep this node.
+  if (want && /^\d+(\.\d+){0,2}$/.test(want) && !fits(version.replace(/^v/, ''))) {
+    const dir = join(env.NVM_DIR || join(env.HOME || homedir(), '.nvm'), 'versions', 'node');
+    if (existsSync(dir)) {
+      const num = (v) => v.replace(/^v/, '').split('.').map(Number);
+      const newest = readdirSync(dir).filter((v) => fits(v.replace(/^v/, '')))
+        .sort((a, b) => { const [x, y] = [num(a), num(b)]; return y[0] - x[0] || y[1] - x[1] || y[2] - x[2]; })[0];
+      if (!newest) throw new Error(`${worktree}/.nvmrc wants node ${want}, this is ${version}, and ${dir} has none: run \`nvm install ${want}\`, then launch again`);
+      bin = join(dir, newest, 'bin');
+    }
+  }
+  const rest = (env.PATH ?? process.env.PATH ?? '').split(delimiter).filter((p) => p && p !== bin);
+  return [bin, ...new Set(rest)].join(delimiter);
+}
 
 function codexModel(env) {
   const file = join(env.CODEX_HOME || join(homedir(), '.codex'), 'models_cache.json');

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { git, makeRepo } from '../../../../tests/fixtures/make.mjs';
 import { init, load, set, start, end, kill, status, digest, launch, live, waitForRun, describe, phasePrompt, main, StateError } from './state.mjs';
 
@@ -490,7 +490,7 @@ test('launch pins the selected harness and approval for intake, replacement and 
     }));
     const env = { ...f.env, CODEX_HOME: codexHome, CLAUDECODE: '1' };
     const intake = launch(f.file, 'intake', { env });
-    assert.match(intake.command, /-- codex --approve-for-me /);
+    assert.match(intake.command, /-- env PATH=\S+ codex --approve-for-me /);
     assert.doesNotMatch(intake.command, /model_reasoning_effort|--model /);
     const replacement = launch(f.file, 'conductor', { env, task: 'Adopt the current phase' });
     assert.match(replacement.command, /codex --model test-sol -c 'model_reasoning_effort="medium"' --approve-for-me/);
@@ -503,8 +503,26 @@ test('launch pins the selected harness and approval for intake, replacement and 
     assert.match(work.command, /codex --model worker-small -c 'model_reasoning_effort="low"' --approve-for-me/);
     end(f.file, 'work', { phase: 'work', outcome: 'pass', live: 'skipped: 4: no UI' });
     const deploy = launch(f.file, 'deploy', { env });
-    assert.match(deploy.command, /-- codex --approve-for-me /);
+    assert.match(deploy.command, /-- env PATH=\S+ codex --approve-for-me /);
     assert.doesNotMatch(deploy.command, /--model /);
+  } finally { f.dispose(); }
+});
+
+test('a launched session gets the worktree .nvmrc node first on its PATH, or launch says what to install', () => {
+  const f = fixture(); try {
+    testLauncher(f, { argv: ['term', '--', '{agent}', '{prompt}'] });
+    const nvm = join(f.root, 'nvm');
+    for (const v of ['v18.20.1', 'v18.9.0', 'v20.1.0']) mkdirSync(join(nvm, 'versions', 'node', v, 'bin'), { recursive: true });
+    const env = { ...f.env, NVM_DIR: nvm, PATH: '/usr/bin:/bin' };
+    writeFileSync(join(f.worktree, '.nvmrc'), 'v18\n');
+    const r = launch(f.file, 'work', { env });
+    assert.ok(r.command.includes(`-- env PATH=${join(nvm, 'versions', 'node', 'v18.20.1', 'bin')}:/usr/bin:/bin claude `), r.command);
+    assert.match(r.prompt, /no `timeout`.*sed -i/);
+    end(f.file, 'work', { phase: 'work', outcome: 'pass', live: 'skipped: 4: no UI' });
+    writeFileSync(join(f.worktree, '.nvmrc'), '16');
+    assert.throws(() => launch(f.file, 'deploy', { env }), /\.nvmrc wants node 16.*nvm install 16/);
+    rmSync(join(f.worktree, '.nvmrc'));
+    assert.ok(launch(f.file, 'deploy', { env }).command.includes(`env PATH=${dirname(process.execPath)}:/usr/bin:/bin `));
   } finally { f.dispose(); }
 });
 

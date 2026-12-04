@@ -222,8 +222,9 @@ function readLauncher(launcher, skillsDirs) {
 // An element that is exactly `{name}` expands to the file's `"name"` array with `{what}` replaced by the few
 // words the caller gave on what the session is doing ("fix page-view reset") and `{role}` by its role
 // ("worker"), or to nothing when the caller gave no words. How a terminal app shows them is the launcher's.
-// An element that is exactly `{agent}` expands to the agent CLI followed by `agentArgs` (noMcpArgs, say).
-export function launchFor({ launcher, skillsDir, skillsDirs = [skillsDir], repo, prompt, agent = AGENT_CLIS.claude, place = placeFor, parent, tag, title, role, what, agentArgs = [], requireAgentArgs = false }) {
+// An element that is exactly `{agent}` expands to the agent CLI followed by `agentArgs` (noMcpArgs, say),
+// behind `env K=V ...` when the caller gives `agentEnv` (a PATH with node on it, say).
+export function launchFor({ launcher, skillsDir, skillsDirs = [skillsDir], repo, prompt, agent = AGENT_CLIS.claude, place = placeFor, parent, tag, title, role, what, agentArgs = [], agentEnv = {}, requireAgentArgs = false }) {
   const manualAgent = agentArgs.length ? [agent.bin, ...agentArgs, prompt].map(sh).join(' ')
     : agent.configured ? sh(agent.bin) : '<your agent CLI>';
   const manual = { via: 'print', command: `cd ${sh(repo)} && ${manualAgent}`, prompt };
@@ -238,7 +239,8 @@ export function launchFor({ launcher, skillsDir, skillsDirs = [skillsDir], repo,
   const placed = wantsPlace ? place(dirname(f), spec.place, repo, spec.placeParent === true ? parent : undefined) : [];
   const tagged = tag && Array.isArray(spec.tag) ? spec.tag.map((a) => String(a).replaceAll('{tag}', tag)) : [];
   const named = what && Array.isArray(spec.name) ? spec.name.map((a) => String(a).replaceAll('{what}', what).replaceAll('{role}', role || '')) : [];
-  const argv = spec.argv.flatMap((a) => (a === '{place}' ? placed : a === '{tag}' ? tagged : a === '{name}' ? named : a === '{agent}' ? [agent.bin, ...agentArgs] : [String(a).replaceAll('{repo}', repo).replaceAll('{agent}', agent.bin).replaceAll('{prompt}', prompt)]));
+  const envArgs = Object.keys(agentEnv).length ? ['env', ...Object.entries(agentEnv).map(([k, v]) => `${k}=${v}`)] : [];
+  const argv = spec.argv.flatMap((a) => (a === '{place}' ? placed : a === '{tag}' ? tagged : a === '{name}' ? named : a === '{agent}' ? [...envArgs, agent.bin, ...agentArgs] : [String(a).replaceAll('{repo}', repo).replaceAll('{agent}', agent.bin).replaceAll('{prompt}', prompt)]));
   // A caller that runs the argv itself (a handoff) gets the command that names the tab, to run on the argv's stdout.
   const after = title && spec.after ? [process.execPath, join(dirname(f), spec.after), '--title', title] : null;
   return { via: launcher, argv, command: argv.map(sh).join(' '), prompt, ...(wantsPlace ? { placed: placed.length > 0 } : {}),

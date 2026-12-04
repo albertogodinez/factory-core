@@ -40,7 +40,7 @@ import { validate } from '../../factory-context/scripts/validate.mjs';
 import { launchFor, afterLaunch, closeSession, liveTags, pickLauncher, pickAgent, sessionAgent, sh } from '../../factory-reflect/scripts/candidates.mjs';
 import { contextBudget, measure, readSessionReceipt } from './usage.mjs';
 import { intakeBlocker, scopeRevision, workBlocker } from './intake.mjs';
-import { compareReceipt, sessionOptions } from './session.mjs';
+import { compareReceipt, sessionOptions, sessionPath } from './session.mjs';
 import { branchBlocker, passBlocker, pushedBlocker, reviewBlocker, reviewStale } from './handoff.mjs';
 import { missingInstall } from '../../factory-dev-slot/scripts/preflight.mjs';
 
@@ -198,6 +198,9 @@ function recordStart(file, state, run, at, { settings, launcher, require } = {})
   return run;
 }
 
+// macOS ships BSD tools: they cost phases silent no-op edits and polls that never ended.
+const SHELL = ' Shell: on macOS there is no `timeout` and BSD `sed -i` needs a suffix argument; edit files with your edit tool or node, and cap every poll loop with a count.';
+
 // The prompt a phase session starts with. A recipe skill's phases/<phase>.md replaces the default.
 export function phasePrompt(state, phase, file, n, task) {
   const recipe = state.recipe && join(state.worktree, '.agents', 'skills', state.recipe, 'phases', `${phase}.md`);
@@ -205,7 +208,7 @@ export function phasePrompt(state, phase, file, n, task) {
   const path = recipe && existsSync(recipe) ? recipe : own;
   if (!existsSync(path)) fail(`no prompt for phase ${phase} (looked in ${[recipe, own].filter(Boolean).join(', ')})`);
   const entry = state.feature_entry ? ` Feature map entry: ${state.feature_entry}.` : '';
-  return { path, prompt: `Read ${path} and follow it. State file: ${file}. Phase run: ${n}.${entry}${task ? ` Task: ${task}` : ''}` };
+  return { path, prompt: `Read ${path} and follow it.${SHELL} State file: ${file}. Phase run: ${n}.${entry}${task ? ` Task: ${task}` : ''}` };
 }
 
 // The repo's adapters, raw so a `sessionLauncher: null` survives. A linked worktree without its own
@@ -264,9 +267,11 @@ export function launch(file, phase, { task, what, model, effort, require = [], r
     if (unlinked) fail(unlinked);
     const at = now();
     const { launcher, agent, skillsDirs } = launcherSetup(state, env);
-    let options;
-    try { options = sessionOptions({ agent, selection: state.session, conductor, model, effort, env }); }
-    catch (error) { fail(error.message); }
+    let options, path;
+    try {
+      options = sessionOptions({ agent, selection: state.session, conductor, model, effort, env });
+      path = sessionPath(state.worktree, { env });
+    } catch (error) { fail(error.message); }
     const runInfo = runDescription(state, phase, what);
     const { n, role, what: description, title, tag } = runInfo;
     const base = conductor
@@ -278,7 +283,8 @@ export function launch(file, phase, { task, what, model, effort, require = [], r
       ? `${base.prompt} At startup run \`node ${sh(join(HERE, 'state.mjs'))} receipt --state ${sh(file)} ${phase} --run-number ${n}\`. Report a settings mismatch before proceeding.`
       : base.prompt;
     const l = launchFor({ launcher, skillsDirs, repo: state.worktree, prompt, agent: explicit ? { ...agent, configured: true } : agent,
-      tag, title, role, what: description, agentArgs: options.argv, requireAgentArgs: true, parent: env.HC_TERMINAL_ID });
+      tag, title, role, what: description, agentArgs: options.argv, requireAgentArgs: true, parent: env.HC_TERMINAL_ID,
+      agentEnv: process.platform === 'win32' ? {} : { PATH: path } });
     const freshSession = l.via !== 'print' || explicit;
     if (freshSession) state.session = { ...state.session, harness: agent.name };
     const r = recordStart(file, state, runInfo, at, {
