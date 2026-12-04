@@ -34,6 +34,13 @@ Name each merge blocker from what GitHub returns, never from a guess. `MERGEABLE
 
 "Ready to merge" is said only when every PR in the stack reads `mergeStateStatus` `CLEAN`, each read on its own.
 
+## A head that moved without you
+
+Before every commit or push, and when a tick finds a head it didn't push, `git fetch origin <branch>` and compare `origin/<branch>` with HEAD. When origin is ahead:
+
+- **GitHub's Update branch**: the new commit reads `GitHub|Merge branch '<base>' into <branch>` in `git log -1 --format='%cn|%s' origin/<branch>`, and its second parent is on the base (`git merge-base --is-ancestor origin/<branch>^2 origin/<base>`). The user started it. `git merge --ff-only origin/<branch>` and carry on.
+- **Anything else is a foreign commit**: stop, read `git log -p HEAD..origin/<branch>`, report who made it and what it changes, and `git merge --ff-only` only once that's reviewed.
+
 ## Lint against trunk
 
 A PR that adds a lint rule or ban, or one that reads `BEHIND`, is linted by CI on its merge with trunk, and trunk may have just added the pattern the ban rejects. Before reporting it green, lint the trunk-merged tree on a clean worktree: `git fetch origin <trunk>`, `git merge --no-commit --no-ff origin/<trunk>`, run `project.commands.lint`, `git merge --abort`. Fix what it finds on the branch.
