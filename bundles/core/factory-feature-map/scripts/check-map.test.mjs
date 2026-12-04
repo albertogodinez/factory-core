@@ -153,3 +153,42 @@ test('features/keys.json: a declared extra key is accepted, an undeclared one (a
     assert.equal(r.status, 1);
   } finally { rmSync(keys, { force: true }); write(entry(), SKILL('checkout')); }
 });
+
+// A map installed from a bundle lives in a hub repo, not in the app it maps. Its unqualified anchors belong to the
+// app its directory names (factory-features-<app>), which the hub lists as a neighbor.
+test('a bundled map checked from a hub resolves unqualified anchors in the app it names', () => {
+  const hub = makeRepo(join(t.root, 'hub'), {
+    remote: 'git@github.com:acme/hub.git',
+    files: { '.agents/factory-metadata/project.json': JSON.stringify({ version: 1, name: 'hub', neighbors: [{ name: 'app' }, { name: 'lib' }] }) },
+  });
+  const map = join(hub, 'bundles/factory-features-app');
+  write(join(map, 'design-authority.json'), { version: 1, repo: 'app', defaultDesignAuthority: null, implementationVerifier: 'factory-features-app' });
+  write(join(map, 'SKILL.md'), '---\nname: factory-features-app\ndescription: test\n---\n');
+  write(join(map, 'features/README.md'), '# Features\n\n- [Checkout](./checkout.md) pay\n');
+  write(join(map, 'features/checkout.md'), SKILL('checkout'));
+  git(hub, 'add', '-A');
+  git(hub, 'commit', '-qm', 'bundled map');
+  const check = (cwd, mapDir) => {
+    const r = spawnSync(process.execPath, [CHECK, '--cwd', cwd, '--map', mapDir], { encoding: 'utf8', env: { ...process.env, FACTORY_HOME: home } });
+    return { status: r.status, out: r.stdout + r.stderr };
+  };
+
+  let r = check(hub, map);
+  assert.doesNotMatch(r.out, /hub:src\/checkout\.js/, r.out);
+  assert.doesNotMatch(r.out, /error .*(app|lib):/, r.out);
+
+  // From a worktree of the hub, the app is still the main checkout's sibling.
+  const wt = join(hub, '.worktrees/x');
+  git(hub, 'worktree', 'add', '-q', '--detach', wt);
+  r = check(wt, join(wt, 'bundles/factory-features-app'));
+  assert.doesNotMatch(r.out, /not cloned/, r.out);
+  assert.doesNotMatch(r.out, /error .*(app|lib|hub):/, r.out);
+
+  // A genuinely stale app anchor is still reported against the app.
+  write(join(app, 'src/checkout.js'), 'export const other = 1;\n');
+  try {
+    r = check(hub, map);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /app:src\/checkout\.js no longer contains "renderCheckout"/);
+  } finally { write(join(app, 'src/checkout.js'), 'export const renderCheckout = 1;\n'); }
+});

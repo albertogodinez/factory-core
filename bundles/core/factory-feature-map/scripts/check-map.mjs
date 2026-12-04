@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { anchorRepo, mapDirFor, resolveContext } from './context.mjs';
+import { anchorRepo, mapApp, mapDirFor, resolveContext } from './context.mjs';
 import { historyLines } from './history-lines.mjs';
 import { parseFrontmatter } from './parse-frontmatter.mjs';
 import { loadDesignAuthorityPolicy } from './resolve-design-authority.mjs';
@@ -68,7 +68,7 @@ function filesUnder(target) {
 // The project's own anchors ship in the same commit as the map, so they are always errors.
 // A neighbor's anchors are errors only while that neighbor is on its trunk.
 function checkAnchor(file, anchor, label, pendingPr) {
-  const repo = anchorRepo(ctx, anchor.repo);
+  const repo = anchorRepo(ctx, anchor.repo, { app: mapApp(mapDir) });
   if (!repo) {
     report('error', file, `${label} repo "${anchor.repo}" is neither this project nor one of its neighbors`);
     return true;

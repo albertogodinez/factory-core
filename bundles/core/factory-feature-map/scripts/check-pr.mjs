@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { anchorRepo, mapDirFor, resolveContext } from './context.mjs';
+import { anchorRepo, mapApp, mapDirFor, resolveContext } from './context.mjs';
 import { parseFrontmatter } from './parse-frontmatter.mjs';
 import { auditChanges, fromGithubFiles, parseNameStatus } from './pr-audit.mjs';
 import { validate } from './schema.mjs';
@@ -47,8 +47,8 @@ const entries = fs
       return [];
     }
     const { data } = parsed;
-    // The audit covers the PR's own repo, so an omitted anchor repo means this project.
-    const own = (anchor) => ({ ...anchor, repo: anchorRepo(ctx, anchor.repo)?.name ?? anchor.repo });
+    // An omitted anchor repo means the app the map is for: this project, or a neighbor for a map installed from a bundle.
+    const own = (anchor) => ({ ...anchor, repo: anchorRepo(ctx, anchor.repo, { app: mapApp(mapDir) })?.name ?? anchor.repo });
     return [{ id: data.id ?? path.basename(name, '.md'), file, code: (data.code ?? []).map(own), tests: (data.tests ?? []).map(own) }];
   });
 

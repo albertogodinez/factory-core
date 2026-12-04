@@ -20,7 +20,7 @@ sources:
     note: How to reach it, and what it shows.
 app_recipe: app/cart-compare.recipe  # optional; replayable route into the running app
 code:
-  - path: src/compare/index.tsx      # repo omitted: this project
+  - path: src/compare/index.tsx      # repo omitted: the app the map is for
     symbols: [CompareCarousel]       # must appear in the file (or anywhere under a directory)
     role: register a new compare column
   - repo: ui-kit                     # a neighbor's name
@@ -35,7 +35,7 @@ last_verified: 2026-10-02            # last live drive, not last edit; "never" u
 
 - `symbols` are plain substring checks: identifiers, registry keys, string literals. Choose ones that would be renamed if the code moved, so a stale anchor fails.
 - `role` says what to change there ("add the new key", "board tab title"), not what the file is.
-- `repo` is the project's own name or a neighbor's name from `factory-context`. One feature can span repos: use the repo where each file actually lives, not where it's consumed.
+- `repo` is the project's own name or a neighbor's name from `factory-context`. One feature can span repos: use the repo where each file actually lives, not where it's consumed. Omitted, it means the app the map is named for (`factory-features-<app>`): the project itself, or, for a map installed from a bundle into another repo, that app as a neighbor.
 - Frontmatter is YAML: quote any value that contains `: ` or starts with a quote, `#`, `[` or `{` (`role: "the steps: fare, seats"`). The checker reports bare ones as an error with the file line. It reads maps, block lists, lists of maps, inline `[a, b]` lists and plain or quoted scalars. Flow maps and block scalars (`|`, `>`) are not supported.
 - `sources` records provenance and useful evidence. It doesn't rank sources or choose design authority; `design-authority.json` does that.
 - `app_recipe` points to `app/<feature-id>.recipe`: the route into the running app that "Driving it" describes, replayed by the map's own `scripts/replay-app.mjs`. The checker runs it with `--check`. A map that doesn't ship a replayer shouldn't set this key.
