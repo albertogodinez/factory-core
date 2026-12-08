@@ -116,7 +116,10 @@ test('validatePins and cmp', () => {
 });
 
 test('the shipped core pins are valid: node, git and gh, plus what core skills shell out to', () => {
-  const p = loadPins(join(dirname(SCRIPT), '../..'));
+  // A home repo that keeps its skills in layers lists core's in skills/core; elsewhere core's siblings are core.
+  const skills = join(dirname(SCRIPT), '../..');
+  const layer = join(skills, '..', '..', 'skills', 'core');
+  const p = loadPins(existsSync(layer) ? layer : skills);
   assert.deepEqual(p.errors, []);
   assert.ok(['node', 'git', 'gh'].every((id) => p.tools.some((x) => x.id === id)));
   // Each core skill ships pins for the CLIs it needs (record-flow: agent-browser, ffmpeg, jq; statechart: mise).

@@ -116,8 +116,9 @@ export function repoOwners(home) {
   return [...new Set(queue(home, 'repo').map((c) => c.repo).filter(Boolean))].sort();
 }
 
-// The source repo a scope's lessons land in: core's bundle repo, or the first other repo holding bundles.
-// A repo lesson lands in its own repo, which the candidate names.
+// The source repo a scope's lessons land in: the home repo when the machine names one (sources.home:
+// core and org skills are edited there, whatever repo they are copied from), else core's bundle repo,
+// or the first other repo holding bundles. A repo lesson lands in its own repo, which the candidate names.
 export function sourceRepo(scope, sources) {
   const rootOf = (d) => {
     if (!d || !existsSync(d)) return null;
@@ -126,10 +127,11 @@ export function sourceRepo(scope, sources) {
     const c = r.stdout.trim();
     return basename(c) === '.git' ? dirname(c) : c;
   };
+  if (sources?.home && (scope === 'core' || scope === 'org')) return rootOf(sources.home);
   const core = rootOf(sources?.core);
   if (scope === 'core') return core;
   for (const [b, d] of Object.entries(sources || {})) {
-    if (b === 'core') continue;
+    if (b === 'core' || b === 'home') continue;
     const r = rootOf(d);
     if (r && r !== core) return r;
   }

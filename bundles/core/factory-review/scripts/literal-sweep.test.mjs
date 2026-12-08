@@ -53,7 +53,8 @@ test('packs add signals, add owners and honour the path exclude; CLI writes both
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stderr, /literal sweep: 7 hits/);
     const md = readFileSync(join(t.root, 'out/sweep.md'), 'utf8');
-    assert.match(md, /## use-effect \(1\)\n\nOwners: react-patterns, acme-hooks/);
+    // Packs installed beside this one may add owners between the two.
+    assert.match(md, /## use-effect \(1\)\n\nOwners: react-patterns, (?:[\w-]+, )*acme-hooks\n/);
     assert.match(md, /## acme-sig \(1\)/);
     assert.ok(!md.includes('legacy'));
     assert.match(readFileSync(join(t.root, 'out/sweep-hits.tsv'), 'utf8'), /acme-sig\tacme\tsrc\/a\.tsx\t10\n/);

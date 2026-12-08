@@ -229,7 +229,7 @@ function launcherSetup(state, env) {
   const machine = readJson(join(home, 'config.json'), {});
   const sources = readJson(join(home, 'installs.json'), {}).sources || {};
   const repoAdapters = repoAdaptersFor(state.worktree);
-  const skillsDirs = [join(state.worktree, '.agents', 'skills'), sources.core && join(dirname(sources.core), 'launchers')];
+  const skillsDirs = [join(state.worktree, '.agents', 'skills'), sources.launchers || (sources.core && join(dirname(sources.core), 'launchers'))];
   const selected = state.session?.harness ? { ...repoAdapters, agentCLI: state.session.harness } : repoAdapters;
   return { launcher: pickLauncher(repoAdapters, machine), agent: pickAgent(machine, { repoAdapters: selected, env }), skillsDirs };
 }

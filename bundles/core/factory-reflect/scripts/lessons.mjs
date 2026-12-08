@@ -206,8 +206,9 @@ export function run(cmd, o, env = process.env, now = Date.now()) {
     const s = lockPath ? readJson(lockPath, { skills: {} }).skills?.[o.skill] : null;
     if (!s) return { skill: o.skill, installed: false, note: 'not installed by factory: the skill belongs to this repo, so edit it here (repo scope)' };
     // Bundle source paths are machine-specific, so factory keeps them in ~/.agents/factory/installs.json.
-    const bundleDir = readJson(join(home(env), 'installs.json'), {}).sources?.[s.bundle];
-    const sourceDir = bundleDir && join(bundleDir, o.skill);
+    const srcs = readJson(join(home(env), 'installs.json'), {}).sources || {};
+    const inHome = srcs.home && join(srcs.home, '.agents', 'skills', o.skill);
+    const sourceDir = inHome && existsSync(inHome) ? inHome : srcs[s.bundle] && join(srcs[s.bundle], o.skill);
     if (!sourceDir || !existsSync(sourceDir)) return { skill: o.skill, installed: true, bundle: s.bundle, note: `the ${s.bundle} bundle's source isn't on this machine; record the lesson and hand it over where that bundle lives` };
     const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: sourceDir, encoding: 'utf8' }).stdout.trim();
     return { skill: o.skill, installed: true, bundle: s.bundle, sourceDir, repo: top || null,
@@ -240,7 +241,7 @@ export function run(cmd, o, env = process.env, now = Date.now()) {
     // Fast lane: start the source repo's session now. Queue: the status hook there names it.
     if (w.lane === 'now') {
       const launcher = pickLauncher(ctx.adapters, machine);
-      const bundle = sources.core && join(dirname(sources.core), 'launchers');
+      const bundle = sources.launchers || (sources.core && join(dirname(sources.core), 'launchers'));
       return { ...out, launch: launchFor({ launcher, skillsDirs: [o['skills-dir'] || SKILLS_DIR, bundle], repo, prompt, agent, title: `lesson · ${o.skill || basename(repo)}` }) };
     }
     return { ...out, next: `queued: the next factory-triage session in ${repo} takes it` };

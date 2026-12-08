@@ -197,6 +197,8 @@ test('the CLI: a downstream fact prints its launch; a pattern queues; queue list
     writeFileSync(join(s.home, 'installs.json'), JSON.stringify({ sources: { core: join(src, 'bundles', 'core'), org: join(s.dir, 'absent') } }));
     assert.equal(sourceRepo('core', { core: join(src, 'bundles', 'core') }), src);
     assert.equal(sourceRepo('org', { core: join(src, 'bundles', 'core'), launchers: join(src, 'bundles') }), null, "a bundle in core's repo is not the org repo");
+    const homeRepo = join(s.dir, 'home-repo'); mkdirSync(homeRepo); git(homeRepo, 'init', '-q', '-b', 'main');
+    for (const scope of ['core', 'org']) assert.equal(sourceRepo(scope, { core: join(src, 'bundles', 'core'), home: homeRepo }), homeRepo, `a named home repo owns ${scope} lessons`);
     const run = (...a) => { const p = spawnSync(process.execPath, [LESSONS, ...a], { encoding: 'utf8', env: { ...ENV, FACTORY_HOME: s.home } }); return { status: p.status, out: p.stdout ? JSON.parse(p.stdout) : null, err: p.stderr }; };
     const base = ['--scope', 'core', '--project', 'shop', '--root', join(s.dir, 'shop')];
     const fact = run('candidate', '--kind', 'fact', '--summary', 'stale command', '--evidence', '[{"pr":"o/r#1"}]', ...base);

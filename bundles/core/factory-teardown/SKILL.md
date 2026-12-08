@@ -7,6 +7,8 @@ description: Register run-owned artifacts and resources, perform targeted teardo
 
 Own one run, not a directory sweep. Depends on `factory-context`; slot resources also need `factory-dev-slot`. Scripts are repo-local, use Node built-ins and make no network calls.
 
+A run's manifest follows `schemas/manifest.schema.json`.
+
 ```bash
 L=.agents/skills/factory-teardown/scripts/lifecycle.mjs
 node "$L" begin --kind validation                  # JSON: id, dir, manifest
