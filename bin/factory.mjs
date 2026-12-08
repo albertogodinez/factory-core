@@ -22,7 +22,9 @@
 //   factory setup [--root <dir>] [--dry-run]   a new machine: add the status hooks to Claude Code and
 //                                         Codex, and record the repos under <dir> that carry an install
 //
-// Bundles: core (this repo), expedia and trips (../factory-org). Override
+// Bundles: core (this repo), expedia and trips (../factory-org). A bundle's entries may be symlinks to
+// the skills' real directories (a home repo that edits skills in place); install copies the real files.
+// "home" in sources.json names that home repo: core and org lessons land there. Override
 // a bundle's path in ~/.agents/factory/sources.json: {"expedia": "/path/to/bundles/expedia"}.
 import {
   readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, lstatSync, rmSync,
@@ -123,8 +125,8 @@ export function bundleSources(home = toolkitHome()) {
   const def = {
     core: join(FACTORY, 'bundles', 'core'),
     launchers: join(FACTORY, 'bundles', 'launchers'),
-    expedia: join(dirname(FACTORY), 'factory-org', 'bundles', 'expedia'),
-    trips: join(dirname(FACTORY), 'factory-org', 'bundles', 'trips'),
+    expedia: join(dirname(FACTORY), 'factory-org', 'skills', 'expedia'),
+    trips: join(dirname(FACTORY), 'factory-org', 'skills', 'trips'),
   };
   return { ...def, ...readJson(join(home, 'sources.json'), {}) };
 }
@@ -415,7 +417,7 @@ async function install(bundleNames, opts, { isUpdate = false } = {}) {
     for (const { n, src, srcHash, b } of plan) {
       rmSync(dest(n), { recursive: true, force: true });
       mkdirSync(dirname(dest(n)), { recursive: true });
-      cpSync(src, dest(n), { recursive: true, filter: (p) => installs(basename(p)) });
+      cpSync(src, dest(n), { recursive: true, dereference: true, filter: (p) => installs(basename(p)) });
       lock.skills[n] = lockEntry(b, n, srcHash);
     }
     for (const { n, entry } of relock) lock.skills[n] = entry;
@@ -759,14 +761,16 @@ export function drift(root, sources = bundleSources(), { maxCommits = 2000 } = {
     for (const e of readdirSync(dir)) if (!lock.skills[e] && existsSync(join(dir, e, 'SKILL.md'))) (added[b] ||= []).push(e);
     const g = findGit(dir, null, true);
     if (!g) continue;
-    const prefix = posix(relative(g.toplevel, dir));
+    // A skill's history is under its real directory, which a symlinked entry points elsewhere in the repo.
+    const keyOf = (n) => { let d = join(dir, n); try { d = realpathSync(d); } catch {} return posix(relative(realpathSync(g.toplevel), d)); };
     if (!repos.has(g.toplevel)) repos.set(g.toplevel, []);
-    repos.get(g.toplevel).push({ b, prefix: prefix ? `${prefix}/` : '', skills });
+    repos.get(g.toplevel).push({ b, skills: skills.map(([n, s]) => [n, s, keyOf(n)]) });
   }
   for (const [top, bundles] of repos) {
     const log = git(top, 'log', `-n${maxCommits}`, '--format=%x00%H', '--name-only', 'HEAD');
     if (log == null) continue;
-    const pending = bundles.flatMap(({ b, prefix, skills }) => skills.filter(([, s]) => s.sourceRev).map(([n, s]) => ({ b, key: `${prefix}${n}`, n, rev: s.sourceRev })));
+    const pending = bundles.flatMap(({ b, skills }) => skills.filter(([, s]) => s.sourceRev).map(([n, s, key]) => ({ b, key, n, rev: s.sourceRev })));
+    const depths = [...new Set(pending.map((p) => p.key.split('/').length))];
     const touched = new Set();
     for (const block of log.split('\0').slice(1)) {
       if (!pending.length) break;
@@ -777,10 +781,7 @@ export function drift(root, sources = bundleSources(), { maxCommits = 2000 } = {
         if (touched.has(p.key)) (behind[p.b] ||= []).push(p.n);
         pending.splice(i, 1);
       }
-      for (const f of files) for (const { prefix } of bundles) {
-        if (prefix && !f.startsWith(prefix)) continue;
-        touched.add(prefix + f.slice(prefix.length).split('/')[0]);
-      }
+      for (const f of files) { const parts = f.split('/'); for (const d of depths) if (parts.length > d) touched.add(parts.slice(0, d).join('/')); }
     }
   }
   for (const m of [behind, added]) for (const k in m) m[k].sort();
@@ -891,7 +892,8 @@ export function candidateLines(here, home = toolkitHome(), sources = bundleSourc
     if (!names.length) continue;
     const repoOf = (d) => (d && existsSync(d) ? findGit(d, null)?.mainRoot : null) || null;
     const core = repoOf(sources.core);
-    const root = scope === 'core' ? core : Object.entries(sources).filter(([b]) => b !== 'core').map(([, d]) => repoOf(d)).find((r) => r && r !== core) || null;
+    const root = sources.home ? repoOf(sources.home)
+      : scope === 'core' ? core : Object.entries(sources).filter(([b]) => b !== 'core').map(([, d]) => repoOf(d)).find((r) => r && r !== core) || null;
     const items = names.map((n) => { try { return JSON.parse(readFileSync(join(dir, n), 'utf8')); } catch { return null; } }).filter(Boolean);
     if (root && here.includes(root)) {
       const { due, oldest, st } = triageDue(items, readJson(join(home, 'triage-state.json'), {})[scope]);

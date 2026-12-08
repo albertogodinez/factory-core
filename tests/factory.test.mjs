@@ -399,6 +399,32 @@ test('status: silent when current; one line naming changed and new skills; silen
   assert.equal(factory(['status'], t.root, env).status, 0, 'outside git: exit 0');
 });
 
+test('a home repo whose bundle entries link to the real skill directories: install copies files, status follows the real path, home owns the lessons', async () => {
+  const { candidateLines } = await import('../bin/factory.mjs');
+  const h = join(t.root, 'home-linked'); mkdirSync(h);
+  const homeRepo = join(t.root, 'linked-home');
+  makeRepo(homeRepo, { files: { '.agents/skills/linked/SKILL.md': '---\nname: linked\ndescription: A skill edited in place.\n---\n# linked\n' } });
+  mkdirSync(join(homeRepo, 'skills', 'b'), { recursive: true });
+  symlinkSync('../../.agents/skills/linked', join(homeRepo, 'skills', 'b', 'linked'));
+  git(homeRepo, 'add', '-A'); git(homeRepo, 'commit', '-qm', 'link');
+  const env = { FACTORY_HOME: h };
+  write(join(h, 'sources.json'), { core: CORE, b: join(homeRepo, 'skills', 'b'), home: homeRepo });
+  const d = personalRepo('plinked');
+  assert.equal(factory(['install', 'core', 'b', '--commit'], d, env).status, 0);
+  const installed = join(d, '.agents/skills/linked');
+  assert.ok(!lstatSync(installed).isSymbolicLink(), 'the copy is real files, not the link');
+  assert.match(readFileSync(join(installed, 'SKILL.md'), 'utf8'), /# linked/);
+  assert.equal(factory(['status'], d, env).out, '', 'current: silent');
+
+  appendFileSync(join(homeRepo, '.agents/skills/linked/SKILL.md'), 'more\n');
+  git(homeRepo, 'commit', '-qam', 'edit in place');
+  assert.match(factory(['status'], d, env).out, /skills 1 \(b: linked\) changed upstream/, 'an edit under the real directory is a change');
+
+  write(join(h, 'candidates', 'org', '1-a.json'), { kind: 'pattern', scope: 'org', summary: 'a', from: { root: d }, at: new Date().toISOString() });
+  const sources = { core: CORE, b: join(homeRepo, 'skills', 'b'), home: homeRepo };
+  assert.match(candidateLines([d], h, sources)[0], new RegExp(`queued for linked-home.*cd ${homeRepo}`), 'org lessons go to the named home repo');
+});
+
 test('local install: a plan directory the team already tracks is left visible', () => {
   const d = join(t.root, 'team-plans');
   makeRepo(d, { remote: 'git@github.com:team/plans-app.git', files: { 'plans/README.md': '# team plans\n' } });
