@@ -53,6 +53,7 @@ A file-level comment (no line) omits `line` from the metadata. `ts` is ISO 8601 
   test that would pin it. No severity labels, rule ids or confidence scores: those are for the
   report, not the author.
 - One finding per comment, on the line it is about.
+- A valid finding left for later names where it lives: the tracker key, the issue or the PR. With none yet, file one or write "not yet ticketed". `post-comment.mjs` refuses "known and tracked" with no pointer.
 
 ### Slack posts and other off-GitHub messages
 

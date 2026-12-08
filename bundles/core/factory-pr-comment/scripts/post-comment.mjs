@@ -3,7 +3,8 @@
 // marker and banner (adapters.commentMarker from factory-context).
 //
 // The convention it applies lives in ../references/github-pr-comments.md (§1 marker and banner,
-// §3.1 fresh head SHA, §3.2 line must be in the diff, §4 pending reviews). The caller still owns
+// §3.1 fresh head SHA, §3.2 line must be in the diff, §4 pending reviews). A body that calls a finding
+// tracked or known must name its tracker key, issue or PR. The caller still owns
 // what the body says (§2) and the overlap check (§3.3).
 //
 // Usage:
@@ -80,6 +81,12 @@ if (!/^\d+$/.test(a.pr || '')) die('--pr N is required');
 if (!a.bodyFile || !existsSync(a.bodyFile)) die('--body-file must name an existing file');
 const body = readFileSync(a.bodyFile, 'utf8');
 if (body.length === 0) die('--body-file is empty');
+// A finding called tracked or known points at where: a tracker key, an issue or PR, or says "not yet ticketed".
+const TRACKED = /\b(known (and tracked|issue|bug|limitation)|(already|is|being) tracked|tracked (in|by|as|separately|elsewhere))\b/i;
+const POINTER = /\b[A-Z][A-Z0-9]+-\d+\b|(^|\s)#\d+\b|https?:\/\/\S+\/(issues|pull|browse)\/\S+/;
+if (TRACKED.test(body) && !POINTER.test(body)) {
+  die('the body calls a finding tracked or known but names no tracker key, issue or PR. Add the key, file a ticket, or say "not yet ticketed"');
+}
 if (a.side !== 'RIGHT' && a.side !== 'LEFT') die('--side must be RIGHT or LEFT');
 for (const n of [a.line, a.startLine, a.inReplyTo]) {
   if (n != null && n !== '' && !/^\d+$/.test(n)) die(`line numbers and comment ids must be integers (got '${n}')`);

@@ -167,3 +167,20 @@ test('toplevel: posts to the issue comments endpoint, with the marker, and takes
   assert.notEqual(post(['--pr', '7', '--kind', 'toplevel', '--path', 'src/a.ts']).status, 0);
   assert.notEqual(post(['--pr', '7', '--kind', 'toplevel', '--in-reply-to', '55']).status, 0);
 });
+
+test('a body that calls a finding tracked or known names its tracker key, issue or PR', () => {
+  setMarker({ mode: 'off' });
+  const tracked = join(fx.root, 'tracked.md');
+  for (const text of ['Valid, but this is known and tracked.', 'Known issue; leaving it.', 'This is tracked separately.']) {
+    writeFileSync(tracked, text + '\n');
+    const r = post(['--pr', '7', '--kind', 'reply', '--in-reply-to', '55', '--body-file', tracked]);
+    assert.equal(r.status, 1, text);
+    assert.match(r.stderr, /tracker key/);
+    assert.equal(r.writes.length, 0);
+  }
+  for (const text of ['Known issue, tracked in ABC-123.', 'Tracked in #42.', 'Tracked: https://example.test/issues/9', 'Valid; not yet ticketed.']) {
+    writeFileSync(tracked, text + '\n');
+    const r = post(['--pr', '7', '--kind', 'reply', '--in-reply-to', '55', '--body-file', tracked]);
+    assert.equal(r.status, 0, `${text}: ${r.stderr}`);
+  }
+});
