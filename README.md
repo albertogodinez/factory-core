@@ -1,5 +1,11 @@
 # factory-core
 
+> **Frozen.** This repo is kept as it was and is no longer updated.
+>
+> **What happened:** keeping the installed copies in sync grew to about a third of the commits in the repo that used them, and sessions drifted away from the place skills were edited.
+>
+> **What we do now:** skills live in one private home repo and are edited there in place, with no install or update step. Sessions start in the home repo, and work in other repos runs from it. Repos that installed from here keep working, frozen at their last update.
+
 Each `##` section stands on its own, so you can lift it into another repo's README as is.
 
 ## What it is
