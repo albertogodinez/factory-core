@@ -34,6 +34,7 @@ last_verified: 2026-10-02            # last live drive, not last edit; "never" u
 ```
 
 - `symbols` are plain substring checks: identifiers, registry keys, string literals. Choose ones that would be renamed if the code moved, so a stale anchor fails.
+- A value only the running app shows (a field an event sends, an attribute set at runtime) is a **hypothesis** until a drive captures it: write it as `(unverified: read from <file>)` and replace it with the captured value. A value read from source alone is wrong whenever another render site or scope overrides it.
 - `role` says what to change there ("add the new key", "board tab title"), not what the file is.
 - `repo` is the project's own name or a neighbor's name from `factory-context`. One feature can span repos: use the repo where each file actually lives, not where it's consumed. Omitted, it means the app the map is named for (`factory-features-<app>`): the project itself, or, for a map installed from a bundle into another repo, that app as a neighbor.
 - Frontmatter is YAML: quote any value that contains `: ` or starts with a quote, `#`, `[` or `{` (`role: "the steps: fare, seats"`). The checker reports bare ones as an error with the file line. It reads maps, block lists, lists of maps, inline `[a, b]` lists and plain or quoted scalars. Flow maps and block scalars (`|`, `>`) are not supported.
